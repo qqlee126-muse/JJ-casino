@@ -28,7 +28,7 @@ function pkSetNames(n){
 function pkAva(i){var a=PK_AI_SEATS[i];if(!a||!a.skin)return '';
  /* skin 是角色 id，要經 __skinSprite 換成圖檔名（v2.7.4 修：以前直接當檔名，多數頭像破圖） */
  var spr=window.__skinSprite?window.__skinSprite(a.skin):a.skin;
- return '<img class="pkAva" src="sprites/'+spr+'.webp?v=296" alt="" onerror="this.onerror=null;this.src=\'sprites/jj-idle-s.webp?v=296\'">'}
+ return '<img class="pkAva" src="sprites/'+spr+'.webp?v=297" alt="" onerror="this.onerror=null;this.src=\'sprites/jj-idle-s.webp?v=297\'">'}
 function pkRecordAi(game,deltas,wonFn){ /* 勝負金額記進AI名片（只主機記，客端不重複） */
  if(PKGUEST.active||!window.__recordAiResults)return;
  var list=[];

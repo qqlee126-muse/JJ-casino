@@ -410,7 +410,7 @@ const SPR={};
  .concat(DIR8.map(d=>'jj-idle-'+d),['s','e','n','w'].flatMap(d=>[0,1,2,3].map(i=>'jj-walk-'+d+'-'+i)))
  .concat(CHARACTERS.filter(k=>k.ready&&k.sprite&&k.dir8).flatMap(k=>
    DIR8.map(d=>k.sprite+'-idle-'+d).concat([0,1,2,3].map(i=>k.sprite+'-walk-'+i))))
- .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=296';SPR[n]=im});
+ .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=297';SPR[n]=im});
 function sprReady(n){const im=SPR[n];return im&&im.complete&&im.naturalWidth>0}
 function drawSprite(ctx,name,cx,baseY,w,flip){
  if(!sprReady(name))return false;
@@ -1248,7 +1248,7 @@ function openManager(doneMsg){
  const ffOptsHtml=ffOpts.map(o=>'<button data-opt="'+o[0]+'">'+o[1]+'</button>').join('');
  el.innerHTML='<div class="officeCard"><h2>🧑‍💼 主管辦公室</h2>'
   +'<div class="ffWin" id="ffWin"><div class="ffName">主管 Muse</div>'
-  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=296" alt="">'
+  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=297" alt="">'
   +'<div class="ffTextWrap"><div id="ffText"></div><div id="ffNext">▼</div></div></div>'
   +'<div class="ffOpts" id="ffOpts">'+ffOptsHtml+'</div></div>'
   +'<div class="mgrChatRow"><input type="text" id="mgrChatInput" maxlength="60" placeholder="打字跟主管說…" enterkeyhint="send">'
@@ -1846,7 +1846,7 @@ function openWardrobe(){
   +'<button class="wardCloseX" id="wardCloseX" aria-label="關閉">✕</button></div>'
   +'<div class="wardScroll"><div class="wardGrid">'+CHARACTERS.map(k=>
    '<button class="wardItem'+(k.id===cur?' on':'')+(k.ready?'':' locked')+'" data-skin="'+k.id+'">'
-   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=296" alt="">':'<span class="wardSil">👤</span>')
+   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=297" alt="">':'<span class="wardSil">👤</span>')
    +'<b>'+k.name+'</b><small>'+(k.ready?k.note:'等圖片')+'</small>'
    +(k.id===cur?'<span class="wardOnTag">使用中</span>':'')+'</button>').join('')+'</div>'
   +'<div class="promptNote">全部角色八方向＋走路圖，高度跟 JJ 一樣；原創怪物也可選</div></div>'
@@ -1862,7 +1862,7 @@ function openWardrobe(){
 }
 function updateAvatar(){
  const av=document.querySelector('#casinoAvatar img');const k=curSkin();
- if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=296';
+ if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=297';
 }
 
 /* ===== v2.5.6 排行榜：真人（手機＋iPad登錄名字）＋150位AI帳號混排，前10名 =====
@@ -2290,7 +2290,7 @@ function renderLeaderboard(el){
   return n?'<span class="boardCrowns" title="週冠軍 '+n+' 次">'+'👑'.repeat(Math.min(n,8))+(n>8?'×'+n:'')+'</span>':''};
  const rowOf=p=>'<div class="boardRow tap'+(p.me?' me':'')+(p.rank<=3?' top'+p.rank:'')+'" data-board-name="'+escHtml(p.name)+'" data-board-ai="'+(p.ai?1:0)+'">'
   +'<span class="boardRank">'+(medals[p.rank-1]||p.rank)+'</span>'
-  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=296" alt="">'+crownsOf(p)+'</span>'
+  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=297" alt="">'+crownsOf(p)+'</span>'
   +'<span class="boardName">'+escHtml(p.name)+(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'')+'</span>'
   +'<span class="boardAmt">'+fmt(p.balance)+'</span><span class="boardGo">›</span></div>';
  const rows=d.top10.map(rowOf).join('');
@@ -2342,6 +2342,8 @@ function statsSummary(p){ // 統一 AI 帳本 / 真人記錄成明細資料
  }
  return {games,n,w,l,d:dd,net,today:today||0,week:week||0,recent:st.recent||[],since:st.since||0};
 }
+const CROWN_POS={'jj':[49,8],'mage':[45,9],'bird':[55,18],'swordsman':[50,12],'hero-knight':[64,10],'hero-mage':[61,12],'hero-elf':[67,9],'hero-ninja':[55,10],'hero-priest':[56,11],'hero-berserker':[63,10],'hero-alchemist':[41,14],'hero-paladin':[66,10],'panda-chef':[37,8],'fox-girl':[39,8],'robot-boy':[51,16],'pirate-cat':[59,9],'frog-prince':[54,8],'bunny-magician':[44,10],'penguin-waiter':[39,9],'baby-dragon':[54,9],'slime-king':[50,8],'one-eye':[48,10],'skeleton-kid':[48,9],'pumpkin-mon':[41,12],'ghost-girl':[51,9],'mushroom-mon':[49,8],'vampire-boy':[50,9],'stone-baby':[54,9],'pig-nose':[43,24],'eye-bat':[50,26],'goggles':[54,11],'green-lizard':[38,22],'mushroom-lady':[50,12],'red-ponytail':[62,16],'black-mummy':[50,9],'armor-soldier':[47,14],'giant-frog':[47,10],'pelican-pilot':[48,11],'shark-man':[50,10],'berry-goddess':[62,10],'monkey-girl':[49,9],'hero-spike':[50,8],'hero-horns':[50,9],'hero-vfin':[50,9],'hero-crest':[52,10],'hero-flame':[50,11],'hero-dark':[47,9],'yellow-mon':[50,9],'green-kaiju':[44,9],'rock-kaiju':[46,9]};
+function crownPos(id){return CROWN_POS[id]||[50,2]}
 function renderBoardDetail(el){
  boardSaveScroll(el);
  const d=leaderboardData();boardLastData=d;
@@ -2371,9 +2373,10 @@ function renderBoardDetail(el){
   +'<small>'+(p.ai?'AI 帳號・近7天公平模擬帳本':'真人玩家・逐局記錄（本週起，之前的沒記錄）')+'</small></div>'
   +'<button class="wardCloseX" id="boardCloseX" aria-label="關閉">✕</button></div>'
   +'<div class="boardScroll">'
-  +'<div class="bdHead"><div class="bdStage '+wk.frameClass+'">'
-  +((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow')?'<div class="bdCrown">👑</div>':'')
-  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=296" alt="">'
+  +'<div class="bdHead"><div class="bdStage '+wk.frameClass+(((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow'))?' hasCrown':'')+'">'
+  +'<span class="bdFigure">'
+  +((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow')?'<div class="bdCrown" style="left:'+crownPos(p.skin)[0]+'%;top:'+crownPos(p.skin)[1]+'%">👑</div>':'')
+  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=297" alt=""></span>'
   +'<div class="bdCharName">'+escHtml(charName)+'</div></div>'
   +'<div class="bdWho"><div class="bdName">'+escHtml(p.name)
   +(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'<em class="bdAiTag">AI</em>')+'</div>'
@@ -3979,7 +3982,7 @@ function jukeFlipHTML(){
  JK.flip=Math.min(Math.max(0,JK.flip||0),pages-1);
  const page=items.slice(JK.flip*per,JK.flip*per+per);
  const cols=['#c83c46','#4678c8','#f0b43c','#5ab46e','#aa5ac8','#f0783c'];
- let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=296" alt="">'
+ let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=297" alt="">'
   +'<div class="jukeFlipWin">';
  if(!page.length)h+='<div class="jukeFlipEmpty">還沒歌<br>去「我的音樂」匯入<br>CD 就會在這裡翻</div>';
  page.forEach((it,i)=>{const on=(it.kind==='file'&&JK.mode==='file'&&JK.fileIdx===it.i)||(it.kind==='radio'&&JK.mode==='radio'&&JK.radioCur===it.url);
