@@ -1,0 +1,37 @@
+JJ 賭城上雲端（Render 免費）一步一步
+====================================
+你已經註冊好 Render，停在 Overview 畫面。照下面做，你只要按確認，程式都準備好了。
+
+【先準備】把 cloud 資料夾放上 GitHub（Render 免費版從 GitHub 抓程式）
+1. 到 github.com 註冊/登入（可用 Google）。
+2. 右上 + → New repository，名字打 jj-casino，選 Public，按 Create repository。
+3. 進新倉庫，點 uploading an existing file，把 cloud 資料夾裡的全部檔案拖進去
+   （server.js、package.json、render.yaml、public 資料夾），按 Commit changes。
+   ※ public 裡面很多圖，拖曳上傳可能要等一下；若 GitHub 擋太多檔案，告訴我，我改用別的方式。
+
+【在 Render 部署】
+4. 回 Render 按右上 + New → Web Service。
+5. 選 Connect GitHub，授權後選 jj-casino 倉庫。
+6. 設定畫面：Name 打 jj-casino（這會變成網址 jj-casino.onrender.com，
+   若被占用就改 jj-casino-tw 之類），Region 選 Singapore（離台灣近），
+   Branch: main，Build Command: npm install，Start Command: npm start，
+   Instance Type 選 Free。
+7. 按 Create Web Service，等它跑完（幾分鐘），上面會出現網址
+   https://jj-casino.onrender.com ← 這就是給朋友的固定網址。
+
+【讓排行榜永久保存】（重要，不然 Render 睡醒排行榜會重置）
+8. 到 upstash.com 註冊免費帳號 → Create Database（Redis，地區選 Singapore）→
+   進資料庫頁面複製 UPSTASH_REDIS_REST_URL 和 UPSTASH_REDIS_REST_TOKEN 兩個值。
+9. 回 Render 你的服務 → Environment → Add Environment Variable，
+   把上面兩個名字和值貼上 → Save，服務會自動重啟，之後排行榜永久保存。
+   （不做這步也能玩，只是免費主機睡著醒來後排行榜真人紀錄會不見。）
+
+【手機 App 連雲端】
+10. 手機裝 v2.9.0，進賭城點右上「🏆 排行榜」，拉到最下面
+    「☁️ 雲端排行榜同步」，貼上你的網址 https://jj-casino.onrender.com，
+    按「儲存雲端網址並同步」，看到 🟢 已連線就好。
+11. 朋友直接開同一個網址，輸入名字就能玩，排行榜跟你同一張、即時同步。
+    你用 App 玩、朋友用網址玩，金額每 5 秒同步。
+
+注意：Render 免費版 15 分鐘沒人玩會睡著，下一個人打開要等約 1 分鐘醒來，正常。
+不用信用卡、不會扣錢；超過免費額度只是停到下個月。

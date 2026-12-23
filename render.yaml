@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: jj-casino
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      # 永久保存排行榜（選填，Upstash 免費 Redis）：在 Render 後台填這兩個
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
