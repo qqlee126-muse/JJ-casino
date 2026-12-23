@@ -793,15 +793,15 @@ html,body{overflow-x:hidden}
 /* v2.3.7 選角色欄滿屏下滑選（此欄可捲、遊戲畫面仍滿版不捲） */
 #wardrobePanel{position:fixed;inset:0;z-index:95;display:none;background:#2a1836}
 #wardrobePanel.on{display:block}
-.wardCard{width:100vw;height:100dvh;display:flex;flex-direction:column;background:#2a1836;color:#ffe9b8;text-align:center;box-sizing:border-box}
+.wardCard{width:100%;max-width:100%;overflow:hidden;height:100dvh;display:flex;flex-direction:column;background:#2a1836;color:#ffe9b8;text-align:center;box-sizing:border-box}
 .wardHead{position:sticky;top:0;z-index:2;flex:0 0 auto;display:flex;align-items:center;justify-content:center;padding:14px 64px 10px;background:#2a1836;border-bottom:3px solid #ffd76a}
 .wardCloseX{position:absolute;right:14px;top:12px;width:48px;height:48px;border-radius:50%;border:3px solid #ffd76a;background:#5a3a12;color:#ffe9b8;font-size:24px;font-weight:900}
-.wardScroll{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 14px 20px;box-sizing:border-box}
-.wardGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 auto;max-width:640px}
-@media(min-width:700px){.wardGrid{grid-template-columns:repeat(4,1fr)}}
-.wardItem{position:relative;background:#3d2450;border:3px solid #6b4a8a;border-radius:16px;padding:10px 6px;color:#ffe9b8;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:168px;box-sizing:border-box}
-.wardItem img{height:96px;max-width:100%;object-fit:contain;image-rendering:pixelated}
-.wardItem b{font-size:19px;line-height:1.2;word-break:keep-all}.wardItem small{font-size:12px;opacity:.85;line-height:1.3}
+.wardScroll{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;width:100%;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 14px 20px;box-sizing:border-box}
+.wardGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 auto;width:100%;max-width:640px;box-sizing:border-box}
+@media(min-width:700px){.wardGrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.wardItem{min-width:0;overflow:hidden;position:relative;background:#3d2450;border:3px solid #6b4a8a;border-radius:16px;padding:10px 6px;color:#ffe9b8;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:168px;box-sizing:border-box}
+.wardItem img{width:100%;height:96px;max-width:100%;object-fit:contain;image-rendering:pixelated}
+.wardItem b{font-size:19px;line-height:1.2;max-width:100%;overflow-wrap:anywhere}.wardItem small{font-size:12px;opacity:.85;line-height:1.3;max-width:100%;overflow-wrap:anywhere}
 .wardItem.on{border-color:#ffd76a;background:#5a3a12;box-shadow:0 0 0 2px #ffd76a inset}
 .wardOnTag{position:absolute;top:6px;right:6px;background:#ffd76a;color:#5a3a12;font-size:12px;font-weight:900;border-radius:999px;padding:2px 8px}
 .wardItem.locked{opacity:.62}.wardSil{font-size:64px;line-height:96px;filter:grayscale(1)}
@@ -842,7 +842,7 @@ html,body{overflow-x:hidden}
  #casinoPrompt{width:min(52vw,560px)!important;bottom:26px!important;right:22px!important}
  #casinoJoy{width:140px!important;height:140px!important;left:26px!important;bottom:26px!important}
  #casinoKnob{width:62px!important;height:62px!important;margin:-31px 0 0 -31px!important}
- .wardGrid{grid-template-columns:repeat(5,1fr);max-width:1040px}
+ .wardGrid{grid-template-columns:repeat(5,minmax(0,1fr));max-width:1040px}
  .wardItem{min-height:196px}.wardItem img{height:118px}
  .guestBox{width:min(70vw,560px)}
  #pkActions .btn{min-height:62px!important;font-size:20px!important}
@@ -2039,12 +2039,12 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.5</div>
-<script src="qrcode.min.js?v=293"></script>
-<script src="games.js?v=293"></script>
-<script src="app.js?v=293"></script>
-<script src="mahjong.js?v=293"></script>
-<script src="poker.js?v=293"></script>
-<script src="hls.min.js?v=293"></script>
-<script src="casino.js?v=293"></script>
+<div id="version">v2.9.6</div>
+<script src="qrcode.min.js?v=296"></script>
+<script src="games.js?v=296"></script>
+<script src="app.js?v=296"></script>
+<script src="mahjong.js?v=296"></script>
+<script src="poker.js?v=296"></script>
+<script src="hls.min.js?v=296"></script>
+<script src="casino.js?v=296"></script>
 </body></html>
