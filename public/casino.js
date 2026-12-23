@@ -25,6 +25,45 @@ let wallet=null;
 const IS_GUEST=new URLSearchParams(location.search).get('join');
 window.__isGuest=!!IS_GUEST;
 let walletReady=false; // 客端先向主機恢復金額，才開始同步，避免本機舊金額蓋掉主機
+
+/* v2.9.5 帳號密碼：名字＋密碼保護錢包。雲端有設定就向雲端驗（密碼雜湊存主機），
+   沒雲端就本機雜湊驗；舊玩家下次登入設定密碼；改名密碼跟著走。 */
+let authToken='';try{authToken=sessionStorage.getItem('casinoAuthToken')||''}catch(e){}
+let authedName='';try{authedName=sessionStorage.getItem('casinoAuthedName')||''}catch(e){}
+async function sha256Hex(txt){
+ try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(txt));
+  return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){
+  let h1=0x811c9dc5,h2=0x01000193;const str=String(txt);
+  for(let i=0;i<str.length;i++){h1=Math.imul(h1^str.charCodeAt(i),0x01000193)>>>0;
+   h2=Math.imul(h2+str.charCodeAt(i),0x85ebca6b)>>>0}
+  return h1.toString(16).padStart(8,'0')+h2.toString(16).padStart(8,'0')}}
+function markAuthed(name,token){authedName=name;authToken=token||authToken;
+ try{sessionStorage.setItem('casinoAuthedName',name);
+     if(authToken)sessionStorage.setItem('casinoAuthToken',authToken)}catch(e){}}
+function isAuthed(name){return normName(authedName)===normName(name)}
+async function localPwCheck(name,pw){ // 本機驗證/第一次設定（profile 還沒載入時先看 profiles）
+ const prof=profiles[normName(name)];
+ if(prof&&prof.pwHash){return (await sha256Hex((prof.pwSalt||'')+':'+pw))===prof.pwHash
+   ?{ok:true}:{ok:false,error:'密碼不對，再試一次'}}
+ return {ok:true,needSet:true};
+}
+async function localPwSet(name,pw){const prof=profiles[normName(name)];if(!prof)return;
+ prof.pwSalt=Math.random().toString(36).slice(2,10);
+ prof.pwHash=await sha256Hex(prof.pwSalt+':'+pw);
+ try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){}}
+async function cloudAuth(name,pw){ // 回傳 null=沒雲端/連不上（改本機驗）；{ok:false,error} 擋下
+ let base='';try{base=cloudBase()}catch(e){}
+ if(!base)return null;
+ try{const r=await fetch(base+'/api/auth',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name,password:pw})});
+  const j=await r.json().catch(()=>null);
+  if(j&&j.ok)return j;
+  if(j&&j.error==='wrong-password')return {ok:false,error:'密碼不對，這個名字已經有人設定密碼了'};
+  if(j&&j.error==='password-too-short')return {ok:false,error:'密碼至少 4 個字'};
+  return null; // 舊雲端還沒更新：先本機驗，不擋玩
+ }catch(e){return null}
+}
 function loadProfile(name){
  const key=normName(name);
  if(!profiles[key]){
@@ -65,7 +104,7 @@ function syncProfileToHost(keepalive){try{cloudSyncNow(false)}catch(e){}
  try{
   const entry={id:'casino-profile-'+normName(curName)+'-'+(wallet.updatedAt||Date.now()),ts:wallet.updatedAt||Date.now(),
    gameId:'casino-profile',gameName:'賭城錢包',mode:'錢包',players:[curName],
-   profileName:curName,balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,skin:wallet.skin||'jj',stats:wallet.stats||null,
+   profileName:curName,balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,skin:wallet.skin||'jj',stats:wallet.stats||null,authToken:authToken||undefined,
    winner:-1,result:'draw',score:'',durationSec:0,moves:0};
   fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({entry}),keepalive:!!keepalive}).catch(()=>{});
@@ -1998,7 +2037,7 @@ async function cloudSyncNow(force){
   if(nameConfirmed||force){
    await fetch(base+'/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),
-     stats:wallet.stats||null,ts:wallet.updatedAt||Date.now()})});
+     stats:wallet.stats||null,ts:wallet.updatedAt||Date.now(),authToken:authToken||undefined})});
   }
   const r=await(await fetch(base+'/api/leaderboard')).json();
   if(r&&r.ok&&Array.isArray(r.players)){cloudProfilesCache=r.players;cloudOnline=true;
@@ -2176,7 +2215,8 @@ function renameSelf(raw){
  if(taken){toast('<div class="settleLabel">「'+escHtml(name)+'」已經有人用了，換一個名字</div>',2800);return false}
  // 錢包搬家：同一份 wallet 換 key，金額/紀錄/角色全跟著
  profiles[newKey]=wallet;delete profiles[oldKey];
- wallet.name=name;curName=name;wallet.updatedAt=Date.now();
+ wallet.name=name;curName=name;wallet.updatedAt=Date.now();authedName=name;
+ try{sessionStorage.setItem('casinoAuthedName',name)}catch(e){} // 改名密碼跟著走（同一份錢包）
  nameConfirmed=true;walletReady=true;
  try{localStorage.setItem('casinoLastName',name);
      localStorage.setItem('casinoNameConfirmed','1');
@@ -2202,8 +2242,8 @@ function renameSelf(raw){
  try{const base=cloudBase();
   if(base)fetch(base+'/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,renamedFrom:oldName,skin:wallet.skin||'jj',
-    balance:Math.round(wallet.balance),stats:wallet.stats||null,ts:wallet.updatedAt})})
-   .then(()=>cloudSyncNow(false)).catch(()=>{})}catch(e){}
+    balance:Math.round(wallet.balance),stats:wallet.stats||null,ts:wallet.updatedAt,authToken:authToken||undefined})})
+   .then(r=>r.json()).then(j=>{if(j&&j.token)markAuthed(name,j.token);cloudSyncNow(false)}).catch(()=>{})}catch(e){}
  saveWallet();updateWalletHUD(); // 新名字快照同步主機＋雲端
  toast('<div class="settleLabel">✏️ 改名成功：'+escHtml(name)+'</div>'
   +'<div class="settleFormula">錢包 '+fmt(wallet.balance)+' 跟著你，排行榜已更新</div>',3600);
@@ -2822,17 +2862,33 @@ function nameEntry(mode){
  if(!ov){ov=document.createElement('div');ov.id='guestEntry';document.body.appendChild(ov)}
  const desc=mode==='switch'
   ?'換一個名字就是另一個錢包<br>每個名字第一次進來給 '+fmt(50000)+'，金額跟著名字走'
+  :mode==='login'
+  ?'輸入你的密碼進賭城<br>還沒設定過密碼的話，這次輸入的就是你的密碼'
   :'輸入你的名字進賭城<br>第一次進來給你 '+fmt(50000)+'，金額會依名字存起來';
  ov.innerHTML='<div class="guestBox"><div style="font-size:64px">🎰</div>'
   +'<h1 style="font-size:38px;margin:4px 0">JJ 賭城</h1>'
   +'<div style="font-size:19px;color:#e8d5ae">'+desc+'</div>'
   +'<input type="text" id="guestName" maxlength="12" value="'+String(curName).replace(/"/g,'&quot;')
-  +'" style="margin:18px 0;text-align:center;font-size:28px;min-height:68px">'
+  +'" style="margin:14px 0 8px;text-align:center;font-size:28px;min-height:68px">'
+  +'<input type="password" id="guestPw" maxlength="32" placeholder="🔑 密碼（至少4字）" autocomplete="current-password"'
+  +' style="margin:0 0 6px;text-align:center;font-size:24px;min-height:64px;width:100%">'
+  +'<div style="font-size:15px;color:#cbb27f;margin-bottom:10px">第一次自己設定密碼，之後要用同一個密碼；別人打你的名字也進不來</div>'
+  +'<div id="guestErr" style="color:#ff8a8a;font-size:17px;min-height:24px;margin-bottom:6px"></div>'
   +'<button class="btn primary" id="guestEnter" style="width:100%;min-height:76px;font-size:28px">▶ 進入賭城</button></div>';
  ov.classList.remove('hidden');
  const inp=$('guestName'),btn=$('guestEnter');
  btn.onclick=async()=>{
   const name=(inp.value||'').trim()||(mode==='guest'?'玩家2':'玩家1');
+  const pwEl=$('guestPw'),pw=pwEl?pwEl.value:'',errEl=$('guestErr');
+  const fail=msg=>{if(errEl)errEl.textContent=msg;btn.disabled=false;btn.textContent='▶ 進入賭城'};
+  if(pw.length<4){fail('密碼至少 4 個字');return}
+  btn.disabled=true;btn.textContent='驗證中…';
+  // v2.9.5 先驗密碼：雲端有帳號照雲端，連不上/沒雲端照本機；舊玩家這次設定
+  const ca=await cloudAuth(name,pw);
+  if(ca&&!ca.ok){fail(ca.error);return}
+  if(!ca){const lc=await localPwCheck(name,pw);
+   if(!lc.ok){fail(lc.error);return}}
+  btn.disabled=false;btn.textContent='▶ 進入賭城';
   // 主機第一次輸入名字：舊的未命名錢包金額帶到這個名字，不遺失、不重發
   const snap={balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,welcomed:wallet.welcomed};
   const existed=!!profiles[normName(name)];
@@ -2840,6 +2896,13 @@ function nameEntry(mode){
   if(mode==='host-first'&&!existed){Object.assign(wallet,snap);saveWallet();updateWalletHUD()}
   nameConfirmed=true;
   try{localStorage.setItem('casinoNameConfirmed','1')}catch(e){}
+  if(!wallet.pwHash)await localPwSet(name,pw); // 本機也存雜湊（離線驗證）
+  markAuthed(name,ca&&ca.token?ca.token:'');
+  if(ca&&ca.player&&typeof ca.player.balance==='number'
+     &&(ca.player.ts||0)>(wallet.updatedAt||0)&&!existed){
+   wallet.balance=ca.player.balance; // 換裝置登入：雲端金額帶回來
+   if(ca.player.skin)wallet.skin=ca.player.skin;
+   if(ca.player.stats)wallet.stats=ca.player.stats;}
   const pn=$('playerName');if(pn)pn.value=name;
   ov.classList.add('hidden');
   const restored=await restoreProfileFromHost(name,mode==='guest');
@@ -2942,13 +3005,14 @@ function bindCasino(){
  const pn=$('playerName');
  if(pn){pn.value=curName;
   pn.addEventListener('input',updateWalletHUD);
-  pn.addEventListener('change',()=>{switchProfile(pn.value);updateWalletHUD();setTimeout(()=>maybeCompensate278(600),900)});}
+  pn.addEventListener('change',()=>{pn.value=curName;nameEntry('switch')});} // v2.9.5 換名字要驗密碼
  updateWalletHUD();
  // 入口：賭城（掃 QR 加入的 iPad 直接進連線大廳，不擋加入流程）
  const q=new URLSearchParams(location.search);
  if(q.get('join')){guestNameEntry();return}
  if(q.get('game')){hideCasino();return}
  if(!nameConfirmed){nameEntry('host-first');return} // 爸爸第一次進來先輸入名字
+ if(!isAuthed(curName)){nameEntry('login');return} // v2.9.5 每次打開先驗密碼（舊玩家這次設定）
  restoreProfileFromHost(curName).then(()=>{walletReady=true;saveWallet()});
  showCasino();
 }
