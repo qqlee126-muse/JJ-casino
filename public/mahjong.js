@@ -448,7 +448,7 @@ function mjEsc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;
 function mjAvaHTML(p,cls){const a=MJ_AI_SEATS[p];
  const skin=(a&&a.skin)||(p===0&&window.__wallet&&window.__wallet.skin)||'jj';
  const spr=window.__skinSprite?window.__skinSprite(skin):(skin==='jj'?'jj-idle-s':skin);
- return '<img class="'+(cls||'mjAva')+'" src="sprites/'+spr+'.webp?v=297" alt="" onerror="this.onerror=null;this.src=\'sprites/jj-idle-s.webp?v=297\'">'}
+ return '<img class="'+(cls||'mjAva')+'" src="sprites/'+spr+'.webp?v=298" alt="" onerror="this.onerror=null;this.src=\'sprites/jj-idle-s.webp?v=298\'">'}
 function seatLabel(p){const seat=(p-M.dealer+4)%4;
  return mjAvaHTML(p)
   +'<span class="mjSeatWind">'+WINDS[seat]+(p===M.dealer?'・莊':'')+'</span>'

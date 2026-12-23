@@ -828,7 +828,7 @@ function renderScorePanel(){
   const side=info.sides[p];
   const _oppSkin=mode==='ai'&&p===1?((cupMatch&&activeCup?(cupOpponent(activeCup)||{}).skin:null)||(chessAiOpp&&chessAiOpp.skin)):null;
   const _spr=_oppSkin?(window.__skinSprite?window.__skinSprite(_oppSkin):_oppSkin):null;
-  const _ava=_spr?'<img class="pkAva" src="sprites/'+_spr+'.webp?v=297" alt="" onerror="this.onerror=null;this.src=\'sprites/jj-idle-s.webp?v=297\'"> ':'';
+  const _ava=_spr?'<img class="pkAva" src="sprites/'+_spr+'.webp?v=298" alt="" onerror="this.onerror=null;this.src=\'sprites/jj-idle-s.webp?v=298\'"> ':'';
   $('scoreName'+p).innerHTML=_ava+escHtml(side.label+'・'+names[p]+(p===mySide?'（你）':''));
   $('scoreCrown'+p).textContent=''; // v2.1.5 領先看金框，皇冠文字會擠爆名字列造成卡片不等高
   const mainEl=$('scoreMain'+p);
