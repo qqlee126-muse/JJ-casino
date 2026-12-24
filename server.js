@@ -232,8 +232,11 @@ const server = http.createServer(async (req, res) => {
     if(!pid||!name)return sendJson(res,{ok:false,error:'bad'},400);
     if(!tokenOk(name,body.authToken))return sendJson(res,{ok:false,error:'unauthorized'},401);
     if(body.gone)presenceMap.delete(pid);
-    else presenceMap.set(pid,{presenceId:pid,name,skin:String(body.skin||'jj').slice(0,40),
-      at:String(body.at||'').slice(0,24),ts:Date.now()});
+    else{const num=(v,lo,hi)=>{v=Number(v);return isFinite(v)?Math.max(lo,Math.min(hi,Math.round(v))):undefined};
+      presenceMap.set(pid,{presenceId:pid,name,skin:String(body.skin||'jj').slice(0,40),
+      at:String(body.at||'').slice(0,24),x:num(body.x,0,4000),y:num(body.y,0,6000),
+      face:body.face===-1?-1:1,dir:num(body.dir,0,7),moving:!!body.moving,
+      balance:num(body.balance,0,999999999),ts:Date.now()})}
     return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast()});
   }
   if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast()});
@@ -246,7 +249,7 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.11' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.12' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {

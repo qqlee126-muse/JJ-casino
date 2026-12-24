@@ -446,7 +446,7 @@ const SPR={};
  .concat(DIR8.map(d=>'jj-idle-'+d),['s','e','n','w'].flatMap(d=>[0,1,2,3].map(i=>'jj-walk-'+d+'-'+i)))
  .concat(CHARACTERS.filter(k=>k.ready&&k.sprite&&k.dir8).flatMap(k=>
    DIR8.map(d=>k.sprite+'-idle-'+d).concat([0,1,2,3].map(i=>k.sprite+'-walk-'+i))))
- .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=301';SPR[n]=im});
+ .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=302';SPR[n]=im});
 function sprReady(n){const im=SPR[n];return im&&im.complete&&im.naturalWidth>0}
 function drawSprite(ctx,name,cx,baseY,w,flip){
  if(!sprReady(name))return false;
@@ -1284,7 +1284,7 @@ function openManager(doneMsg){
  const ffOptsHtml=ffOpts.map(o=>'<button data-opt="'+o[0]+'">'+o[1]+'</button>').join('');
  el.innerHTML='<div class="officeCard"><h2>🧑‍💼 主管辦公室</h2>'
   +'<div class="ffWin" id="ffWin"><div class="ffName">主管 Muse</div>'
-  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=301" alt="">'
+  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=302" alt="">'
   +'<div class="ffTextWrap"><div id="ffText"></div><div id="ffNext">▼</div></div></div>'
   +'<div class="ffOpts" id="ffOpts">'+ffOptsHtml+'</div></div>'
   +(normName(curName)==='j爸'
@@ -1783,7 +1783,7 @@ function sendPresence(force,gone){
  const entry={id:'casino-presence-'+presenceId+'-'+Math.floor(now/4000),ts:now,gameId:'casino-presence',
   gameName:'賭城位置',mode:'presence',players:[curName],presenceId,
   name:curName,skin:curSkin().id,x:Math.round(player.x),y:Math.round(player.y),
-  face:player.face,dir:player.dir,moving:!!player.moving,at:currentAt(),gone:!!gone,
+  face:player.face,dir:player.dir,moving:!!player.moving,at:currentAt(),balance:wallet?wallet.balance:undefined,gone:!!gone,
   winner:-1,result:'draw',score:'',durationSec:0,moves:0};
  try{fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({entry}),keepalive:!!gone}).catch(()=>{})}catch(e){}
@@ -1799,7 +1799,7 @@ async function pollPresence(){
    const e=fresh[id],old=remotePlayers[id];
    remotePlayers[id]=Object.assign({},e,{dx:old?old.dx:e.x,dy:old?old.dy:e.y,phase:old?old.phase:0,dist:old?old.dist||0:0});
   });
-  Object.keys(remotePlayers).forEach(id=>{if(!fresh[id])delete remotePlayers[id]});
+  Object.keys(remotePlayers).forEach(id=>{if(remotePlayers[id].source!=='cloud'&&!fresh[id])delete remotePlayers[id]});
   updateOnlinePanel();
  }catch(e){}
 }
@@ -1810,45 +1810,71 @@ window.addEventListener('pagehide',()=>sendPresence(true,true));
 /* v2.9.10 左邊在線真人名單：自己＋主機連線真人（remotePlayers）＋雲端真人（/api/presence），
    AI 不算；同名字去重（自己優先），有人進/離即時更新。左上小面板半透明可收合，不擋搖桿。 */
 let cloudOnlinePlayers=[];
-let onlineCollapsed=false;try{onlineCollapsed=localStorage.getItem('casinoOnlineCollapsed')==='1'}catch(e){}
+let onlineExpanded=false;
 function onlineHumans(){
  const map={};
- const add=(name,skin,at,me)=>{if(!name)return;const k=normName(name);
-  if(!map[k])map[k]={name,skin:skin||'jj',at:at||'',me:!!me}};
- if(nameConfirmed)add(curName,curSkin().id,currentAt(),true);
- Object.values(remotePlayers).forEach(rp=>add(rp.name,rp.skin,rp.at,false));
- cloudOnlinePlayers.forEach(e=>{if(e.presenceId!==presenceId)add(e.name,e.skin,e.at,false)});
+ const add=(name,skin,at,me,balance)=>{if(!name)return;const k=normName(name);
+  if(!map[k])map[k]={name,skin:skin||'jj',at:at||'',me:!!me,balance};
+  else{if(at&&!map[k].at)map[k].at=at;if(balance!=null&&map[k].balance==null)map[k].balance=balance}};
+ if(nameConfirmed)add(curName,curSkin().id,currentAt(),true,wallet?wallet.balance:undefined);
+ Object.values(remotePlayers).forEach(rp=>add(rp.name,rp.skin,rp.at,false,rp.balance));
+ cloudOnlinePlayers.forEach(e=>{if(e.presenceId!==presenceId)add(e.name,e.skin,e.at,false,e.balance)});
  return Object.values(map).sort((a,b)=>(b.me-a.me)||a.name.localeCompare(b.name,'zh-Hant'))}
 window.__onlineHumans=onlineHumans;
 function updateOnlinePanel(){
  const el=$('onlinePanel2');if(!el)return;
  const list=onlineHumans();
- const sig=(onlineCollapsed?'c':'o')+'|'+list.map(p=>p.name+':'+p.skin+':'+p.at+':'+(p.me?1:0)).join('|');
+ const sig=(onlineExpanded?'x':'o')+'|'+list.map(p=>p.name+':'+p.skin+':'+p.at+':'+(p.me?1:0)+':'+(p.balance==null?'':p.balance)).join('|');
  if(sig===updateOnlinePanel._sig)return;updateOnlinePanel._sig=sig;
- const head='<button class="onHead" id="onlineToggle">🟢 在線真人 '+list.length+(onlineCollapsed?' ▸':' ▾')+'</button>';
- el.innerHTML=head+(onlineCollapsed?'':list.slice(0,9).map(p=>
-  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=301" alt="">'
-  +'<span class="onName'+(p.me?' onMe':'')+'">'+escHtml(p.name)+(p.me?'（你）':'')+'</span>'
-  +(p.at?'<span class="onAt">'+escHtml(p.at)+'</span>':'')+'</div>').join('')
-  +(list.length>9?'<div class="onRow"><span class="onAt">…還有 '+(list.length-9)+' 人</span></div>':''));
+ el.classList.toggle('expanded',onlineExpanded);
+ const head='<button class="onHead" id="onlineToggle">🟢 在線真人 '+list.length+(onlineExpanded?' ▾ 收合':' ▸ 展開')+'</button>';
+ const rows=onlineExpanded?list:list.slice(0,9);
+ el.innerHTML=head+rows.map(p=>
+  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=302" alt="">'
+  +'<span class="onInfo"><span class="onName'+(p.me?' onMe':'')+'">'+escHtml(p.name)+(p.me?'（你）':'')+'</span>'
+  +(p.at?'<span class="onAt">🪑 '+escHtml(p.at)+'</span>':'<span class="onAt">賭城大廳</span>')
+  +(onlineExpanded&&p.balance!=null?'<span class="onBal">'+fmt(p.balance)+'</span>':'')
+  +'</span></div>').join('')
+  +(!onlineExpanded&&list.length>9?'<div class="onRow"><span class="onAt">…還有 '+(list.length-9)+' 人，點上面展開</span></div>':'');
  const tg=$('onlineToggle');
- if(tg)tg.onclick=()=>{onlineCollapsed=!onlineCollapsed;
-  try{localStorage.setItem('casinoOnlineCollapsed',onlineCollapsed?'1':'0')}catch(e){}
-  updateOnlinePanel._sig='';updateOnlinePanel()}}
+ if(tg)tg.onclick=()=>{onlineExpanded=!onlineExpanded;updateOnlinePanel._sig='';updateOnlinePanel()}}
+/* v2.9.12 雲端真人存在感：位置/朝向/走路/金額進心跳，角色出現在賭城場景平滑走動 */
+function mergeCloudRemotes(online){
+ const seen={};const lanNames={};
+ Object.values(remotePlayers).forEach(rp=>{if(rp.source!=='cloud')lanNames[normName(rp.name)]=1});
+ (online||[]).filter(e=>e&&e.presenceId&&e.presenceId!==presenceId
+   &&normName(e.name)!==normName(curName)&&!lanNames[normName(e.name)]
+   &&typeof e.x==='number'&&typeof e.y==='number')
+  .sort((a,b)=>Math.hypot(a.x-player.x,a.y-player.y)-Math.hypot(b.x-player.x,b.y-player.y))
+  .slice(0,30) // 人多上限 30 位最近的，效能優先
+  .forEach(e=>{const id='cloud:'+e.presenceId;seen[id]=1;const old=remotePlayers[id];
+   remotePlayers[id]=Object.assign({},e,{source:'cloud',
+    dx:old?old.dx:e.x,dy:old?old.dy:e.y,phase:old?old.phase:Math.random()*6,dist:old?old.dist||0:0})});
+ Object.keys(remotePlayers).forEach(id=>{
+  if(remotePlayers[id].source==='cloud'&&!seen[id])delete remotePlayers[id]})}
+window.__mergeCloudRemotes=mergeCloudRemotes;
+let lastCloudPresenceSend=0,lastCloudPresenceKey='';
 async function cloudPresenceTick(gone){
  let base='';try{base=cloudBase()}catch(e){}
  if(!base||!nameConfirmed)return;
+ const now=Date.now();
+ const key=[Math.round(player.x/10),Math.round(player.y/10),player.face,player.dir,player.moving?1:0,currentAt(),wallet?wallet.balance:''].join('|');
+ if(!gone&&key===lastCloudPresenceKey&&now-lastCloudPresenceSend<3000)return; // 沒動 3 秒心跳
+ if(!gone&&now-lastCloudPresenceSend<650)return; // 移動中約 0.65 秒同步一次，節流不拖慢
+ lastCloudPresenceSend=now;lastCloudPresenceKey=key;
  try{
   const r=await fetch(base+'/api/presence',{method:'POST',headers:{'Content-Type':'application/json'},
    keepalive:!!gone,body:JSON.stringify({presenceId,name:curName,skin:curSkin().id,
+    x:Math.round(player.x),y:Math.round(player.y),face:player.face,dir:player.dir,
+    moving:!!player.moving,balance:wallet?wallet.balance:undefined,
     at:currentAt(),gone:!!gone,authToken:authToken||undefined})});
   const j=await r.json().catch(()=>null);
-  if(j&&j.ok&&Array.isArray(j.online))cloudOnlinePlayers=j.online;
-  if(j&&j.announcement)showBroadcast(j.announcement); // v2.9.11 心跳帶最近廣播
+  if(j&&j.ok&&Array.isArray(j.online)){cloudOnlinePlayers=j.online;mergeCloudRemotes(j.online)}
+  if(j&&j.announcement)showBroadcast(j.announcement);
  }catch(e){}
  updateOnlinePanel()}
-setInterval(()=>cloudPresenceTick(false),3000);
-setTimeout(()=>cloudPresenceTick(false),1200);
+setInterval(()=>cloudPresenceTick(false),650);
+setTimeout(()=>cloudPresenceTick(false),800);
 setInterval(updateOnlinePanel,1500);
 window.addEventListener('pagehide',()=>cloudPresenceTick(true));
 
@@ -2019,7 +2045,7 @@ function openWardrobe(){
   +'<button class="wardCloseX" id="wardCloseX" aria-label="關閉">✕</button></div>'
   +'<div class="wardScroll"><div class="wardGrid">'+CHARACTERS.map(k=>
    '<button class="wardItem'+(k.id===cur?' on':'')+(k.ready?'':' locked')+'" data-skin="'+k.id+'">'
-   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=301" alt="">':'<span class="wardSil">👤</span>')
+   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=302" alt="">':'<span class="wardSil">👤</span>')
    +'<b>'+k.name+'</b><small>'+(k.ready?k.note:'等圖片')+'</small>'
    +(k.id===cur?'<span class="wardOnTag">使用中</span>':'')+'</button>').join('')+'</div>'
   +'<div class="promptNote">全部角色八方向＋走路圖，高度跟 JJ 一樣；原創怪物也可選</div></div>'
@@ -2035,7 +2061,7 @@ function openWardrobe(){
 }
 function updateAvatar(){
  const av=document.querySelector('#casinoAvatar img');const k=curSkin();
- if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=301';
+ if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=302';
 }
 
 /* ===== v2.5.6 排行榜：真人（手機＋iPad登錄名字）＋150位AI帳號混排，前10名 =====
@@ -2522,7 +2548,7 @@ function renderLeaderboard(el){
   return n?'<span class="boardCrowns" title="週冠軍 '+n+' 次">'+'👑'.repeat(Math.min(n,8))+(n>8?'×'+n:'')+'</span>':''};
  const rowOf=p=>'<div class="boardRow tap'+(p.me?' me':'')+(p.rank<=3?' top'+p.rank:'')+'" data-board-name="'+escHtml(p.name)+'" data-board-ai="'+(p.ai?1:0)+'">'
   +'<span class="boardRank">'+(medals[p.rank-1]||p.rank)+'</span>'
-  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=301" alt="">'+crownsOf(p)+'</span>'
+  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=302" alt="">'+crownsOf(p)+'</span>'
   +'<span class="boardName">'+escHtml(p.name)+(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'')+'</span>'
   +'<span class="boardAmt">'+fmt(p.balance)+'</span><span class="boardGo">›</span></div>';
  const rows=d.top10.map(rowOf).join('');
@@ -2608,7 +2634,7 @@ function renderBoardDetail(el){
   +'<div class="bdHead"><div class="bdStage '+wk.frameClass+(((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow'))?' hasCrown':'')+'">'
   +'<span class="bdFigure">'
   +((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow')?'<div class="bdCrown" style="left:'+crownPos(p.skin)[0]+'%;top:'+crownPos(p.skin)[1]+'%">👑</div>':'')
-  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=301" alt=""></span>'
+  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=302" alt=""></span>'
   +'<div class="bdCharName">'+escHtml(charName)+'</div></div>'
   +'<div class="bdWho"><div class="bdName">'+escHtml(p.name)
   +(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'<em class="bdAiTag">AI</em>')+'</div>'
@@ -4234,7 +4260,7 @@ function jukeFlipHTML(){
  JK.flip=Math.min(Math.max(0,JK.flip||0),pages-1);
  const page=items.slice(JK.flip*per,JK.flip*per+per);
  const cols=['#c83c46','#4678c8','#f0b43c','#5ab46e','#aa5ac8','#f0783c'];
- let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=301" alt="">'
+ let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=302" alt="">'
   +'<div class="jukeFlipWin">';
  if(!page.length)h+='<div class="jukeFlipEmpty">還沒歌<br>去「我的音樂」匯入<br>CD 就會在這裡翻</div>';
  page.forEach((it,i)=>{const on=(it.kind==='file'&&JK.mode==='file'&&JK.fileIdx===it.i)||(it.kind==='radio'&&JK.mode==='radio'&&JK.radioCur===it.url);
