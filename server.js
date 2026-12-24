@@ -66,10 +66,14 @@ const presenceMap=new Map();
 function freshPresence(){const now=Date.now();
   for(const [id,e] of presenceMap)if(now-e.ts>12000)presenceMap.delete(id);
   return [...presenceMap.values()]}
-function broadcast() {
-  const msg = 'data: ' + JSON.stringify({ players: publicPlayers() }) + '\n\n';
-  sseClients.forEach(res => { try { res.write(msg); } catch (e) {} });
-}
+/* v2.9.11 賭場廣播：只有 J爸（名字+token 伺服器驗證）能發；最近一則存 db，
+   SSE 即時推播＋心跳回傳，離線後來的人 10 分鐘內看得到最近一則 */
+const BROADCAST_TTL=10*60*1000;
+function latestBroadcast(){const b=db.broadcast;
+  return b&&b.text&&Date.now()-(b.ts||0)<=BROADCAST_TTL?b:null}
+function sseSend(obj){const msg='data: '+JSON.stringify(obj)+'\n\n';
+  sseClients.forEach(res=>{try{res.write(msg)}catch(e){}})}
+function broadcast() { sseSend({ players: publicPlayers(), announcement: latestBroadcast() }); }
 const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
 /* v2.9.10 一次性充值憑證：固定 credit id，登入/同步時套用，只加一次。
    客端已領清單（local.credits / profile credits）送回核對：雲端部署清空後
@@ -206,6 +210,21 @@ const server = http.createServer(async (req, res) => {
       player: db.players[norm(body.name)] ? publicPlayer(db.players[norm(body.name)]) : null },
       r2 === 'unauthorized' ? 401 : 409);
   }
+  if (p === '/api/broadcast' && req.method === 'POST') { // v2.9.11 只有 J爸 能發廣播
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const text = String(body.text || '').trim().slice(0, 100);
+    if (!text) return sendJson(res, { ok:false, error:'empty' }, 400);
+    const rec = db.players[norm(name)];
+    // 名字必須是 J爸，且帳號已設密碼、token 正確（不能只靠前端藏按鈕）
+    if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'forbidden' }, 403);
+    db.broadcast = { id:'bc-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
+      from:name, text, ts:Date.now() };
+    saveDb(); sseSend({ announcement: db.broadcast });
+    return sendJson(res, { ok:true, announcement: db.broadcast });
+  }
+  if (p === '/api/broadcast') return sendJson(res, { ok:true, announcement: latestBroadcast() });
   if (p === '/api/presence' && req.method === 'POST') { // v2.9.10 在線真人心跳
     const body = await readBody(req);
     const pid=String(body.presenceId||'').slice(0,64);
@@ -215,23 +234,36 @@ const server = http.createServer(async (req, res) => {
     if(body.gone)presenceMap.delete(pid);
     else presenceMap.set(pid,{presenceId:pid,name,skin:String(body.skin||'jj').slice(0,40),
       at:String(body.at||'').slice(0,24),ts:Date.now()});
-    return sendJson(res,{ok:true,online:freshPresence()});
+    return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast()});
   }
-  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence()});
+  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast()});
   if (p === '/api/events') { // 即時推播（SSE）
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*', Connection: 'keep-alive' });
-    res.write('data: ' + JSON.stringify({ players: publicPlayers() }) + '\n\n');
+    res.write('data: ' + JSON.stringify({ players: publicPlayers(), announcement: latestBroadcast() }) + '\n\n');
     sseClients.add(res);
     const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch (e) {} }, 25000);
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.10' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.11' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
     const body = await readBody(req), e = body.entry;
+    if (e && e.gameId === 'casino-broadcast') { // v2.9.11 本機主機通道的廣播也要驗 J爸+token
+      const rec = db.players[norm(e.from || '')];
+      if (norm(e.from || '') !== 'j爸' || !rec || !rec.pwHash || !tokenOk(e.from, e.authToken))
+        return sendJson(res, { ok:false, error:'forbidden' }, 403);
+      const text = String(e.text || '').trim().slice(0, 100);
+      if (!text) return sendJson(res, { ok:false, error:'empty' }, 400);
+      if (!db.broadcast || db.broadcast.id !== e.broadcastId) {
+        db.broadcast = { id: String(e.broadcastId || ('bc-'+Date.now().toString(36))).slice(0,64),
+          from: e.from, text, ts: e.ts || Date.now() };
+        saveDb(); sseSend({ announcement: db.broadcast });
+      }
+      return sendJson(res, { ok:true, announcement: db.broadcast });
+    }
     if (e) {
       db.records.push(e); if (db.records.length > 1000) db.records = db.records.slice(-1000);
       const eName = e.profileName || (e.players || [])[0];

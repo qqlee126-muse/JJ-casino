@@ -446,7 +446,7 @@ const SPR={};
  .concat(DIR8.map(d=>'jj-idle-'+d),['s','e','n','w'].flatMap(d=>[0,1,2,3].map(i=>'jj-walk-'+d+'-'+i)))
  .concat(CHARACTERS.filter(k=>k.ready&&k.sprite&&k.dir8).flatMap(k=>
    DIR8.map(d=>k.sprite+'-idle-'+d).concat([0,1,2,3].map(i=>k.sprite+'-walk-'+i))))
- .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=298';SPR[n]=im});
+ .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=301';SPR[n]=im});
 function sprReady(n){const im=SPR[n];return im&&im.complete&&im.naturalWidth>0}
 function drawSprite(ctx,name,cx,baseY,w,flip){
  if(!sprReady(name))return false;
@@ -1284,9 +1284,15 @@ function openManager(doneMsg){
  const ffOptsHtml=ffOpts.map(o=>'<button data-opt="'+o[0]+'">'+o[1]+'</button>').join('');
  el.innerHTML='<div class="officeCard"><h2>🧑‍💼 主管辦公室</h2>'
   +'<div class="ffWin" id="ffWin"><div class="ffName">主管 Muse</div>'
-  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=298" alt="">'
+  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=301" alt="">'
   +'<div class="ffTextWrap"><div id="ffText"></div><div id="ffNext">▼</div></div></div>'
   +'<div class="ffOpts" id="ffOpts">'+ffOptsHtml+'</div></div>'
+  +(normName(curName)==='j爸'
+    ?'<div class="bcBox"><div class="bcTitle">📢 賭場廣播（全部在線真人都看得到）</div>'
+     +'<div class="mgrChatRow"><input type="text" id="bcInput" maxlength="100" placeholder="打廣播內容…（最多100字）" enterkeyhint="send" value="'+escHtml(broadcastDraft)+'">'
+     +'<button class="btn primary betBtn" id="bcSend">📢 發廣播</button></div>'
+     +'<div id="bcMsg" class="bcMsg"></div></div>'
+    :'<div class="mgrNote">📢 賭場廣播只有 J爸 能發。</div>')
   +'<div class="mgrChatRow"><input type="text" id="mgrChatInput" maxlength="60" placeholder="打字跟主管說…" enterkeyhint="send">'
   +'<button class="btn primary betBtn" id="mgrChatSend">送出</button></div>'
   +'<div class="mgrNote">主管回覆是遊戲內建邏輯，即時查賭城的帳，不是連線到真的 Muse。</div>'
@@ -1312,6 +1318,17 @@ function openManager(doneMsg){
   if(r.cctv)openOfficeCctv();
  };
  $('mgrChatSend').onclick=()=>sendChat($('mgrChatInput').value);
+ const bcIn=$('bcInput'),bcBtn=$('bcSend');
+ if(bcIn&&bcBtn){bcIn.oninput=()=>{broadcastDraft=bcIn.value};
+  const doBc=async()=>{const text=bcIn.value.trim();
+   if(!text){$('bcMsg').textContent='先打字再送出';return}
+   bcBtn.disabled=true;$('bcMsg').textContent='廣播中…';
+   const r=await sendBroadcast(text);bcBtn.disabled=false;
+   if(r.ok){broadcastDraft='';bcIn.value='';
+    $('bcMsg').textContent='✅ 已廣播，全部在線真人都看得到'+(r.cloudErr?'（'+r.cloudErr+'，本機連線的人先收到）':'')}
+   else $('bcMsg').textContent='❌ '+r.error};
+  bcBtn.onclick=doBc;
+  bcIn.onkeydown=e=>{if(e.key==='Enter')doBc()}}
  $('mgrChatInput').onkeydown=e=>{if(e.key==='Enter')sendChat(e.target.value)};
  el.querySelectorAll('#ffOpts button').forEach(b=>b.onclick=ev=>{
   ev.stopPropagation();sfx('click');const v=b.dataset.opt;
@@ -1776,6 +1793,7 @@ async function pollPresence(){
   const r=await(await fetch('/api/records')).json();
   if(!r||!r.ok)return;
   try{mpDispatch(r.records)}catch(e){}
+  try{checkLocalBroadcast(r.records)}catch(e){} // v2.9.11 本機主機通道廣播（J爸手機發、iPad收到）
   const fresh=mergePresence(r.records,presenceId,Date.now());
   Object.keys(fresh).forEach(id=>{
    const e=fresh[id],old=remotePlayers[id];
@@ -1809,7 +1827,7 @@ function updateOnlinePanel(){
  if(sig===updateOnlinePanel._sig)return;updateOnlinePanel._sig=sig;
  const head='<button class="onHead" id="onlineToggle">🟢 在線真人 '+list.length+(onlineCollapsed?' ▸':' ▾')+'</button>';
  el.innerHTML=head+(onlineCollapsed?'':list.slice(0,9).map(p=>
-  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=300" alt="">'
+  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=301" alt="">'
   +'<span class="onName'+(p.me?' onMe':'')+'">'+escHtml(p.name)+(p.me?'（你）':'')+'</span>'
   +(p.at?'<span class="onAt">'+escHtml(p.at)+'</span>':'')+'</div>').join('')
   +(list.length>9?'<div class="onRow"><span class="onAt">…還有 '+(list.length-9)+' 人</span></div>':''));
@@ -1826,12 +1844,86 @@ async function cloudPresenceTick(gone){
     at:currentAt(),gone:!!gone,authToken:authToken||undefined})});
   const j=await r.json().catch(()=>null);
   if(j&&j.ok&&Array.isArray(j.online))cloudOnlinePlayers=j.online;
+  if(j&&j.announcement)showBroadcast(j.announcement); // v2.9.11 心跳帶最近廣播
  }catch(e){}
  updateOnlinePanel()}
 setInterval(()=>cloudPresenceTick(false),3000);
 setTimeout(()=>cloudPresenceTick(false),1200);
 setInterval(updateOnlinePanel,1500);
 window.addEventListener('pagehide',()=>cloudPresenceTick(true));
+
+/* v2.9.11 賭場廣播：只有 J爸 能在辦公室打字發，全部在線真人即時看到。
+   通道：雲端 SSE 推播＋心跳回傳（網址版/APK）；本機主機紀錄通道（iPad 掃 QR）。
+   離線後來的人：10 分鐘內最近一則，進來就看到；看過的不重複跳。 */
+let lastBroadcastSeen='';try{lastBroadcastSeen=localStorage.getItem('casinoBroadcastSeen')||''}catch(e){}
+let broadcastHideTimer=null,broadcastDraft='';
+function showBroadcast(b){
+ if(!b||!b.text||!b.id)return false;
+ if(Date.now()-(b.ts||0)>10*60*1000)return false; // 超過10分鐘不跳
+ if(b.id===lastBroadcastSeen)return false;
+ lastBroadcastSeen=b.id;
+ try{localStorage.setItem('casinoBroadcastSeen',b.id)}catch(e){}
+ let el=$('broadcastBanner');
+ if(!el){el=document.createElement('div');el.id='broadcastBanner';document.body.appendChild(el)}
+ el.innerHTML='';
+ const txt=document.createElement('div');txt.className='bcText';
+ txt.textContent='📢 賭場廣播：'+String(b.text).slice(0,100);
+ const x=document.createElement('button');x.className='bcClose';x.textContent='✕';
+ x.onclick=()=>{el.classList.remove('on');clearTimeout(broadcastHideTimer)};
+ el.appendChild(txt);el.appendChild(x);
+ el.classList.remove('on');void el.offsetWidth;el.classList.add('on');
+ clearTimeout(broadcastHideTimer);
+ broadcastHideTimer=setTimeout(()=>el.classList.remove('on'),10000); // 停留約10秒可關
+ sfx('broadcast'); // 靜音時 sfx 自動不出聲
+ return true}
+window.__showBroadcast=showBroadcast;
+function checkLocalBroadcast(records){
+ const list=(records||[]).filter(e=>e&&e.gameId==='casino-broadcast'&&e.text
+  &&normName(e.from||'')==='j爸'&&Date.now()-(e.ts||0)<=10*60*1000)
+  .sort((a,b)=>(b.ts||0)-(a.ts||0));
+ if(list.length)showBroadcast({id:list[0].broadcastId||list[0].id,text:list[0].text,ts:list[0].ts})}
+async function sendBroadcast(text){
+ text=String(text||'').trim().slice(0,100);
+ if(!text)return{ok:false,error:'先打字再送出'};
+ if(normName(curName)!=='j爸')return{ok:false,error:'只有 J爸 能發廣播'};
+ let ann=null,cloudErr='';
+ const base=cloudBase();
+ if(base){ // 雲端伺服器驗名字+token，非 J爸/假 token 直接拒絕
+  try{const r=await fetch(base+'/api/broadcast',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:curName,text,authToken:authToken||undefined})});
+   const j=await r.json().catch(()=>null);
+   if(j&&j.ok&&j.announcement)ann=j.announcement;
+   else if(r.status===403)return{ok:false,error:'伺服器拒絕：只有 J爸 本人登入才能發廣播'};
+   else cloudErr='雲端沒回應';
+  }catch(e){cloudErr='雲端連不上'}}
+ if(!ann)ann={id:'bc-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),
+  from:curName,text,ts:Date.now()};
+ // 本機主機通道也送一份：iPad 掃 QR 連爸爸手機時照樣收到（不帶 token，免外露）
+ try{fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({entry:{id:'casino-broadcast-'+ann.id,ts:ann.ts,gameId:'casino-broadcast',
+   gameName:'賭場廣播',mode:'broadcast',players:[curName],broadcastId:ann.id,
+   from:curName,text:ann.text,winner:-1,result:'draw',score:'',durationSec:0,moves:0}})}).catch(()=>{})}catch(e){}
+ showBroadcast(ann);
+ return{ok:true,announcement:ann,cloudErr}}
+window.__sendBroadcast=sendBroadcast;
+/* 雲端 SSE 即時推播（在各桌也收得到）；連不上就靠 3 秒心跳 */
+let bcSse=null,bcSseBase='';
+function broadcastSseTick(){
+ const base=cloudBase();
+ if(!base||base===bcSseBase)return;
+ try{if(bcSse)bcSse.close()}catch(e){}
+ bcSseBase=base;
+ try{bcSse=new EventSource(base+'/api/events');
+  bcSse.onmessage=ev=>{try{const j=JSON.parse(ev.data);
+   if(j&&j.announcement)showBroadcast(j.announcement)}catch(e){}};
+  bcSse.onerror=()=>{try{bcSse.close()}catch(e){} bcSse=null;bcSseBase=''};
+ }catch(e){bcSse=null;bcSseBase=''}}
+setInterval(broadcastSseTick,4000);setTimeout(broadcastSseTick,1500);
+/* 進來先抓最近一則（10分鐘內） */
+setTimeout(async()=>{const base=cloudBase();if(!base)return;
+ try{const j=await(await fetch(base+'/api/broadcast')).json();
+  if(j&&j.announcement)showBroadcast(j.announcement)}catch(e){}},1800);
 function drawRemotePlayer(ctx,rp,time){
  const k=CHARACTERS.find(c=>c.id===rp.skin&&c.ready)||CHARACTERS[0];
  if(k.id==='jj'){
@@ -1927,7 +2019,7 @@ function openWardrobe(){
   +'<button class="wardCloseX" id="wardCloseX" aria-label="關閉">✕</button></div>'
   +'<div class="wardScroll"><div class="wardGrid">'+CHARACTERS.map(k=>
    '<button class="wardItem'+(k.id===cur?' on':'')+(k.ready?'':' locked')+'" data-skin="'+k.id+'">'
-   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=298" alt="">':'<span class="wardSil">👤</span>')
+   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=301" alt="">':'<span class="wardSil">👤</span>')
    +'<b>'+k.name+'</b><small>'+(k.ready?k.note:'等圖片')+'</small>'
    +(k.id===cur?'<span class="wardOnTag">使用中</span>':'')+'</button>').join('')+'</div>'
   +'<div class="promptNote">全部角色八方向＋走路圖，高度跟 JJ 一樣；原創怪物也可選</div></div>'
@@ -1943,7 +2035,7 @@ function openWardrobe(){
 }
 function updateAvatar(){
  const av=document.querySelector('#casinoAvatar img');const k=curSkin();
- if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=298';
+ if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=301';
 }
 
 /* ===== v2.5.6 排行榜：真人（手機＋iPad登錄名字）＋150位AI帳號混排，前10名 =====
@@ -2430,7 +2522,7 @@ function renderLeaderboard(el){
   return n?'<span class="boardCrowns" title="週冠軍 '+n+' 次">'+'👑'.repeat(Math.min(n,8))+(n>8?'×'+n:'')+'</span>':''};
  const rowOf=p=>'<div class="boardRow tap'+(p.me?' me':'')+(p.rank<=3?' top'+p.rank:'')+'" data-board-name="'+escHtml(p.name)+'" data-board-ai="'+(p.ai?1:0)+'">'
   +'<span class="boardRank">'+(medals[p.rank-1]||p.rank)+'</span>'
-  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=298" alt="">'+crownsOf(p)+'</span>'
+  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=301" alt="">'+crownsOf(p)+'</span>'
   +'<span class="boardName">'+escHtml(p.name)+(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'')+'</span>'
   +'<span class="boardAmt">'+fmt(p.balance)+'</span><span class="boardGo">›</span></div>';
  const rows=d.top10.map(rowOf).join('');
@@ -2516,7 +2608,7 @@ function renderBoardDetail(el){
   +'<div class="bdHead"><div class="bdStage '+wk.frameClass+(((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow'))?' hasCrown':'')+'">'
   +'<span class="bdFigure">'
   +((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow')?'<div class="bdCrown" style="left:'+crownPos(p.skin)[0]+'%;top:'+crownPos(p.skin)[1]+'%">👑</div>':'')
-  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=298" alt=""></span>'
+  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=301" alt=""></span>'
   +'<div class="bdCharName">'+escHtml(charName)+'</div></div>'
   +'<div class="bdWho"><div class="bdName">'+escHtml(p.name)
   +(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'<em class="bdAiTag">AI</em>')+'</div>'
@@ -2616,11 +2708,12 @@ function sitDown(t){
 function sfx(type){
  try{if(localStorage.getItem('casinoMute')==='1')return}catch(e){}
  const notes={click:[660,.05],lever:[220,.12],reelStop:[180,.09],tease:[880,.2],
-  coin:[1320,.09],win:[1046,.14],card:[520,.05],tile:[340,.06],piece:[260,.07],chip:[1560,.05]}[type]||[660,.06];
+  coin:[1320,.09],win:[1046,.14],broadcast:[988,.14],card:[520,.05],tile:[340,.06],piece:[260,.07],chip:[1560,.05]}[type]||[660,.06];
  if(type==='register'){registerSfx();return}
  if(typeof beep==='function'){beep(notes[0],notes[1]);
   if(type==='win'){setTimeout(()=>beep(1318,.14),120);setTimeout(()=>beep(1568,.22),240)}
-  if(type==='coin')setTimeout(()=>beep(1760,.09),80);}
+  if(type==='coin')setTimeout(()=>beep(1760,.09),80);
+  if(type==='broadcast'){setTimeout(()=>beep(1318,.16),150);setTimeout(()=>beep(988,.14),330)}}
 }
 window.__sfx=sfx;
 /* v2.8.3 收銀機＋錢幣掉落音效（合成）：叮！抽屜彈開＋錢幣嘩啦啦 */
@@ -4141,7 +4234,7 @@ function jukeFlipHTML(){
  JK.flip=Math.min(Math.max(0,JK.flip||0),pages-1);
  const page=items.slice(JK.flip*per,JK.flip*per+per);
  const cols=['#c83c46','#4678c8','#f0b43c','#5ab46e','#aa5ac8','#f0783c'];
- let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=298" alt="">'
+ let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=301" alt="">'
   +'<div class="jukeFlipWin">';
  if(!page.length)h+='<div class="jukeFlipEmpty">還沒歌<br>去「我的音樂」匯入<br>CD 就會在這裡翻</div>';
  page.forEach((it,i)=>{const on=(it.kind==='file'&&JK.mode==='file'&&JK.fileIdx===it.i)||(it.kind==='radio'&&JK.mode==='radio'&&JK.radioCur===it.url);
