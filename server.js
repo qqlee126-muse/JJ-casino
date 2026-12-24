@@ -30,11 +30,11 @@ async function loadDb() {
 let saveTimer = null;
 /* v2.9.44 存檔排隊＋序號：舊存檔不准後到蓋掉新存檔（股票買完被覆蓋的根源）。
    每次存檔帶遞增序號，寫入嚴格排隊；saveDbNow 等真的寫進 Upstash 才回。 */
-let dbGen=0, savedGen=0, saveChain=Promise.resolve();
-async function writeDbOnce(gen){
+let dbGen=0, savedGen=0, saveRunning=false; const saveWaiters=[];
+async function writeDbOnce(){
   const payload=JSON.stringify(db);
   if (UP_URL && UP_TOK) {
-    const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),8000); // v2.9.47 存雲端逾時不卡死成交/載入
+    const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),5000); // v2.9.48 存雲端逾時5秒
     let r; try{ r=await fetch(UP_URL + '/set/jj-casino-db', {
       method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload), signal:_c.signal }); }finally{ clearTimeout(_t); }
@@ -42,17 +42,27 @@ async function writeDbOnce(gen){
   } else {
     fs.writeFileSync(DATA, payload);
   }
-  if(gen>savedGen)savedGen=gen;
 }
-function queueSave(){
+function queueSave(){ // v2.9.48 合併排隊：塞車時只寫最新一份，不排一串舊存檔卡成交
   const gen=++dbGen;
-  const run=async()=>{ if(gen<=savedGen)return;
-    let err=null;
-    for(let i=0;i<3;i++){ try{ await writeDbOnce(gen); return; }
-      catch(e){ err=e; await new Promise(r=>setTimeout(r,400*(i+1))); } }
-    console.log('saveDb fail gen',gen,err&&err.message); throw err; };
-  saveChain=saveChain.then(run,run);
-  return saveChain;
+  const done=new Promise((resolve,reject)=>saveWaiters.push({gen,resolve,reject}));
+  if(!saveRunning){ saveRunning=true;
+    (async()=>{ try{
+      while(savedGen<dbGen){ const target=dbGen; let err=null;
+        for(let i=0;i<2;i++){ try{ await writeDbOnce(); err=null; break; }
+          catch(e){ err=e; await new Promise(r=>setTimeout(r,400)); } }
+        if(err){ console.log('saveDb fail gen',target,err.message);
+          for(let i=saveWaiters.length-1;i>=0;i--) if(saveWaiters[i].gen<=target)
+            saveWaiters.splice(i,1)[0].reject(err);
+          break; }
+        savedGen=target;
+        for(let i=saveWaiters.length-1;i>=0;i--) if(saveWaiters[i].gen<=savedGen)
+          saveWaiters.splice(i,1)[0].resolve();
+      }
+    } finally { saveRunning=false;
+      if(saveWaiters.length&&savedGen<dbGen) queueSave().catch(()=>{}); } })();
+  }
+  return done;
 }
 function saveDb() {
   clearTimeout(saveTimer);
@@ -492,6 +502,12 @@ async function sgQuotesFor(accs){ const codes=new Set();
   for(let i=0;i<list.length;i+=25)batches.push(list.slice(i,i+25));
   (await Promise.all(batches.map(b=>twseQuotes(b).catch(()=>({quotes:[]})))) )
     .forEach(q=>q.quotes.forEach(x=>byCode[x.code]=x));
+  return byCode; }
+function sgCachedQuotes(acc){ // v2.9.48 成交回應用快取價，不再多抓一次TWSE卡回應
+  const byCode={};
+  Object.keys(acc.holdings||{}).forEach(code=>{
+    for(const hit of stockCache.values()){ if(!hit||!hit.data||!hit.data.quotes)continue;
+      const q=hit.data.quotes.find(x=>x.code===code); if(q){byCode[code]=q;break} } });
   return byCode; }
 function sgView(acc,byCode){ let mv=0; const holdings=Object.values(acc.holdings||{}).map(h=>{
     const q=byCode[h.code], price=q&&q.price!=null?q.price:h.avgCost;
@@ -1252,8 +1268,9 @@ const server = http.createServer(async (req, res) => {
     if (!name) return sendJson(res, { ok:false, error:'no-name' }, 400);
     if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
     if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    const existed = !!sgDb().accounts[norm(name)];
     const acc = sgAccount(name);
-    await saveDbNow().catch(()=>{}); // v2.9.44 開戶立刻存雲端
+    if(!existed) await saveDbNow().catch(()=>{}); // v2.9.48 只有開戶才存，載入不塞存檔隊伍
     const byCode = await sgQuotesFor([acc]);
     const v = sgView(acc, byCode); sgSnapshot(acc, v.total);
     return sendJson(res, { ok:true, account: sgView(acc, byCode),
@@ -1272,10 +1289,13 @@ const server = http.createServer(async (req, res) => {
     const acc = sgAccount(name);
     const tradeId = String(body.tradeId || '').slice(0, 80);
     if (tradeId && (acc.trades||[]).some(t=>t.id===tradeId)) { // v2.9.44 同一筆重送不重複成交
-      const byDup = await sgQuotesFor([acc]);
-      return sendJson(res, { ok:true, duplicate:true, account: sgView(acc, byDup) });
+      try{ await saveDbNow(); }catch(e){ return sendJson(res,{ok:false,error:'save-fail',msg:'雲端存檔中，再按一次確認（同一筆不會重複成交）'},503); }
+      const dupTrade=(acc.trades||[]).find(t=>t.id===tradeId);
+      return sendJson(res, { ok:true, duplicate:true, price:dupTrade&&dupTrade.price,
+        account: sgView(acc, sgCachedQuotes(acc)) });
     }
-    const byCode0 = await sgQuotesFor([acc]); sgSnapshot(acc, sgView(acc, byCode0).total);
+    if(Date.now()>=SG_START&&!acc.contestBase){ // 只有比賽開始後第一次才需要成交前基準
+      const byCode0 = await sgQuotesFor([acc]); sgSnapshot(acc, sgView(acc, byCode0).total); }
     const q = await twseQuotes([code]);
     const quote = q.quotes.find(x => x.code === code);
     if (!quote || !(quote.price > 0))
@@ -1304,12 +1324,12 @@ const server = http.createServer(async (req, res) => {
       acc.trades.push({ id:tradeId||undefined, seq:acc.seq, ts:acc.updatedAt, side, code, name:quote.name, shares, price, fee, tax });
       acc.trades = acc.trades.slice(-200);
       try{ await saveDbNow(); }catch(e){ return sendJson(res,{ok:false,error:'save-fail',msg:'雲端存檔中，再按一次確認（同一筆不會重複成交）'},503); } // v2.9.44 等存好才回成交
-      const byCode = await sgQuotesFor([acc]);
+      const byCode = sgCachedQuotes(acc); byCode[code]=quote;
       return sendJson(res, { ok:true, price, fee, tax, gain, account: sgView(acc, byCode) });
     }
     acc.trades = acc.trades.slice(-200);
     try{ await saveDbNow(); }catch(e){ return sendJson(res,{ok:false,error:'save-fail',msg:'雲端存檔中，再按一次確認（同一筆不會重複成交）'},503); } // v2.9.44 等存好才回成交
-    const byCode = await sgQuotesFor([acc]);
+    const byCode = sgCachedQuotes(acc); byCode[code]=quote;
     return sendJson(res, { ok:true, price, fee, account: sgView(acc, byCode) });
   }
   if (p === '/api/stock/rank') { // v2.9.43 股王排行榜（真人+AI，總資產排名）
@@ -1326,7 +1346,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.47' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.48' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {

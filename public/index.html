@@ -1698,6 +1698,42 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 .boardTabs button.on{background:#ffd76a;color:#4a2a08}
 .sgRankDetail{padding:4px 10px 10px 54px}
 @media(max-width:640px){.sgSummary{grid-template-columns:1fr 1fr}.stkRow{font-size:15px}}
+
+/* v2.9.48 陀螺一屏版面：清單可捲、底部按鈕完整、文字不重疊 */
+#beyScreen{padding:50px 6px 6px!important}
+.beyCab{gap:4px;padding:7px 9px}
+.beyCab>*{flex:0 0 auto;min-height:0}
+.beyCab .bjTitle{font-size:clamp(20px,3.4dvh,30px)}
+.beyCab .bjTitle small{font-size:11.5px;line-height:1.25}
+.beyModes{max-width:460px}.beyModeBtn{min-height:36px;font-size:15px}
+.beyCab .bjLed{gap:10px;width:100%;justify-content:space-around}
+.beyCab .bjLed small{font-size:10.5px}.beyCab .bjLed b{font-size:clamp(15px,2.6dvh,21px)}
+.beyVersus{gap:6px}.beySide{padding:4px 6px}
+.beySideName{font-size:14px}.beyCombo{font-size:13px}
+.beyStats.mini{margin-top:2px}.beyStats.mini .beyStat{font-size:9px;line-height:1.25}
+.beyArenaWrap{flex:0 1 auto;height:min(30dvh,88vw);min-height:128px;width:100%}
+#beyCanvas{height:100%;width:auto;max-width:100%}
+.beyMsg{font-size:clamp(13px,2.2dvh,18px);line-height:1.3;min-height:0;max-height:2.6em;overflow:hidden;width:100%}
+.beyPoints{font-size:11.5px;line-height:1.25}
+.beyBuildName{font-size:13.5px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.beyPartTabs{max-width:460px}.beyPartTab{min-height:36px;font-size:15px}
+.beyFilters{width:100%}.beyFilter{min-height:32px;padding:2px 13px;font-size:13.5px}
+.beyGrid{flex:1 1 0!important;min-height:58px!important;max-height:none!important;overflow-y:auto!important;
+ -webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;width:100%}
+.beyPick{min-height:48px;font-size:13.5px}
+.beyLaunch{flex:0 0 auto!important;min-height:48px!important;width:100%;max-width:460px}
+.beySubBtns{flex:0 0 auto}.beySubBtn{min-height:38px}
+@media(max-width:560px){
+ .beyCab .bjTitle{font-size:19px}.beyCab .bjTitle small{display:block;font-size:10.5px}
+ .beyArenaWrap{height:min(27dvh,86vw);min-height:118px}
+ .beyBuildName small{display:none}
+ .beyGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .beyPick{min-height:46px}
+}
+@media(orientation:landscape) and (max-height:560px){
+ .beyArenaWrap{height:24dvh;min-height:96px}
+ .beyCab .bjTitle small{display:none}.beyPoints{display:none}
+}
 </style>
 <style>
 #mpJoinBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:90;display:none;
@@ -2425,12 +2461,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.47</div>
-<script src="qrcode.min.js?v=2947"></script>
-<script src="games.js?v=2947"></script>
-<script src="app.js?v=2947"></script>
-<script src="mahjong.js?v=2947"></script>
-<script src="poker.js?v=2947"></script>
-<script src="hls.min.js?v=2947"></script>
-<script src="casino.js?v=2947"></script>
+<div id="version">v2.9.48</div>
+<script src="qrcode.min.js?v=2948"></script>
+<script src="games.js?v=2948"></script>
+<script src="app.js?v=2948"></script>
+<script src="mahjong.js?v=2948"></script>
+<script src="poker.js?v=2948"></script>
+<script src="hls.min.js?v=2948"></script>
+<script src="casino.js?v=2948"></script>
 </body></html>

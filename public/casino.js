@@ -410,8 +410,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2947'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2947'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2948'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2948'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,beyTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -1454,30 +1454,50 @@ async function openStockPanel(fromPhone){
 }
 
 /* v2.9.43 J幣股票比賽：獨立J幣初始100萬，股票室/行動購都能買賣，庫存查詢，股王榜 */
-let sgAccountCache=null,sgStarted=false;
+let sgAccountCache=null,sgStarted=false,sgAccountName='',sgLoadPromise=null;
 const jfmt=n=>'J$'+Math.round(n).toLocaleString('en-US');
 async function fetchTimeout(url,opts,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms||12000);
  try{return await fetch(url,Object.assign({},opts||{},{signal:c.signal}))}finally{clearTimeout(t)}}
 async function sgFetch(path,body){const base=cloudBase()||'https://jj-casino.onrender.com';
  const r=await fetchTimeout(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined},body))}:{},
-  path.includes('trade')?20000:12000); // v2.9.47 逾時要有提示，不無限轉
- return r.json()}
+  path.includes('trade')?15000:8000); // v2.9.48 成交最多等15秒，不無限成交中
+ let j=null; try{j=await r.json()}catch(e){}
+ if(!j)throw new Error('雲端回應異常（HTTP '+r.status+'）');
+ if(!r.ok&&!j.msg)j.msg='雲端忙碌（HTTP '+r.status+'），再試一次';
+ return j}
+function sgCacheKey(){return 'jj-sg-account-'+normName(curName)}
+function sgRestoreLocal(){ // v2.9.48 本機先顯示上次餘額/庫存，不顯示—、不像買的不見
+ if(sgAccountCache&&sgAccountName===normName(curName))return sgAccountCache;
+ try{const j=JSON.parse(localStorage.getItem(sgCacheKey())||'null');
+  if(j&&j.account){sgAccountCache=j.account;sgAccountName=normName(curName);return sgAccountCache}}catch(e){}
+ return null}
 function sgSetCache(acc){ // v2.9.44 舊回應(序號較小)不准蓋掉剛成交的新庫存
- if(!acc)return; if(sgAccountCache&&(acc.seq||0)<(sgAccountCache.seq||0))return;
- sgAccountCache=acc}
+ if(!acc)return;
+ if(sgAccountName!==normName(curName)){sgAccountCache=null;sgAccountName=normName(curName)}
+ if(sgAccountCache&&(acc.seq||0)<(sgAccountCache.seq||0))return;
+ sgAccountCache=acc;
+ try{localStorage.setItem(sgCacheKey(),JSON.stringify({account:acc,at:Date.now()}))}catch(e){}}
+async function sgLoadAccount(){ // 同時間只抓一次，30秒定時器不疊加塞車
+ sgRestoreLocal();
+ if(sgLoadPromise)return sgLoadPromise;
+ sgLoadPromise=(async()=>{const j=await sgFetch('/api/stock/account',{});
+  if(!j.ok)throw new Error(j.msg||j.error||'帳戶載入失敗');
+  sgSetCache(j.account);sgStarted=j.started;return sgAccountCache})()
+  .finally(()=>{sgLoadPromise=null});
+ return sgLoadPromise}
 async function loadStockGame(){const el=$('stkGame');if(!el)return;
+ sgRestoreLocal();
  if(sgAccountCache)renderStockGame(); // 先顯示最後資料，不一直轉
- try{const j=await sgFetch('/api/stock/account',{});
-  if(!j.ok)throw new Error(j.msg||j.error||'fail');
-  sgSetCache(j.account);sgStarted=j.started;renderStockGame();
- }catch(e){ if(sgAccountCache){renderStockGame();
+ try{await sgLoadAccount(); if($('stkGame'))renderStockGame();
+ }catch(e){ const el2=$('stkGame'); if(!el2)return;
+  if(sgAccountCache){renderStockGame();
    const n=document.createElement('div');n.className='mgrNote';
    n.textContent='⚠️ 連不上雲端，顯示最後資料（'+new Date(sgAccountCache.updatedAt||Date.now()).toLocaleTimeString('zh-TW')+'）';
-   el.prepend(n);return}
-  el.innerHTML='<div class="mgrNote">🪙 J幣股票比賽連不上雲端或逾時</div>'
+   el2.prepend(n);return}
+  el2.innerHTML='<div class="mgrNote">🪙 J幣股票比賽連不上雲端或逾時：'+escHtml(e.message||e)+'</div>'
    +'<button class="btn primary sitBtn" id="sgRetry">🔄 重新載入</button>';
-  const rb=$('sgRetry');if(rb)rb.onclick=()=>{el.innerHTML='<div class="mgrNote">🪙 載入中…</div>';loadStockGame()}}}
+  const rb=$('sgRetry');if(rb)rb.onclick=()=>{el2.innerHTML='<div class="mgrNote">🪙 載入中…</div>';loadStockGame()}}}
 function renderStockGame(){const el=$('stkGame'),a=sgAccountCache;if(!el||!a)return;
  const plCol=a.ret>0?'#ff4d4d':a.ret<0?'#37e08a':'#ffe9b8';
  const holds=a.holdings.length?a.holdings.map(h=>
@@ -1507,12 +1527,12 @@ function renderStockGame(){const el=$('stkGame'),a=sgAccountCache;if(!el||!a)ret
 function openTradeDialog(side,code,name,price,ownShares){
  let el=$('tradePanel');
  if(!el){el=document.createElement('div');el.id='tradePanel';document.body.appendChild(el)}
- const a=sgAccountCache;
+ sgRestoreLocal(); const a=sgAccountCache;
  el.innerHTML='<div class="officeCard stockCard" style="text-align:center"><h2>'
   +(side==='buy'?'🟥 買進':'🟩 賣出')+' '+code+' '+escHtml(name)+'</h2>'
   +'<div class="stkIndex">現價 <b>'+stkFmt(price)+'</b> J幣/股</div>'
-  +'<div class="mgrNote">'+(side==='buy'
-    ?'J幣餘額 '+(a?jfmt(a.cash):'—')+'・最多約買 '+(a&&price>0?Math.floor(a.cash/(price*1.001425)).toLocaleString():'—')+' 股'
+  +'<div class="mgrNote" id="sgBalance">'+(side==='buy'
+    ?(a?'J幣餘額 '+jfmt(a.cash)+'・最多約買 '+(price>0?Math.floor(a.cash/(price*1.001425)).toLocaleString():'—')+' 股':'J幣餘額載入中…')
     :'你持有 '+(ownShares||0).toLocaleString()+' 股')+'</div>'
   +'<div class="sgQtyRow"><button class="sgUnit on" data-unit="1">股</button>'
   +'<button class="sgUnit" data-unit="1000">張（1000股）</button>'
@@ -1538,20 +1558,48 @@ function openTradeDialog(side,code,name,price,ownShares){
   $('sgQty').value=b.dataset.q;est()});
  $('sgQty').oninput=est;est();
  $('sgCancel').onclick=()=>el.classList.remove('on');
+ let pendingTradeId=null;
+ const refreshBalance=()=>{const a2=sgAccountCache,b=$('sgBalance');if(!b)return;
+  if(side==='buy')b.textContent=a2?'J幣餘額 '+jfmt(a2.cash)+'・最多約買 '+(price>0?Math.floor(a2.cash/(price*1.001425)).toLocaleString():'—')+' 股':'J幣餘額載入失敗，按確認會重試載入'};
+ if(side==='buy'&&!sgAccountCache){$('sgConfirm').disabled=true;$('sgMsg').textContent='餘額載入中…';
+  sgLoadAccount().then(()=>{refreshBalance();$('sgMsg').textContent='';$('sgConfirm').disabled=false;renderStockGame()})
+   .catch(e=>{refreshBalance();$('sgMsg').textContent='餘額載入失敗：'+(e.message||e)+'，按確認重試';$('sgConfirm').disabled=false})}
  $('sgConfirm').onclick=async()=>{const sh=shares();
   if(!(sh>0)){$('sgMsg').textContent='先輸入股數';return}
-  $('sgConfirm').disabled=true;$('sgMsg').textContent='成交中…';
-  const tradeId='t-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10); // v2.9.44 交易序號，重送不重複成交
-  try{let j=null;
-   for(let i=0;i<3;i++){ try{j=await sgFetch('/api/stock/trade',{code,side,shares:sh,tradeId});break}
-    catch(e){ if(i===2)throw e; $('sgMsg').textContent='存檔中，重試同一筆…';
-     await new Promise(r=>setTimeout(r,800)) } }
-   if(!j.ok){$('sgMsg').textContent=j.msg||'成交失敗，再試一次';$('sgConfirm').disabled=false;return}
-   sgSetCache(j.account);el.classList.remove('on');sfx('win');renderStockGame();
+  $('sgConfirm').disabled=true;
+  try{
+   if(side==='buy'&&!sgAccountCache){$('sgMsg').textContent='餘額載入中…';await sgLoadAccount();refreshBalance();renderStockGame()}
+   const a2=sgAccountCache,amt=price*sh,fee=Math.max(20,Math.round(amt*0.001425));
+   if(side==='buy'&&a2&&a2.cash<Math.round(amt)+fee){
+    $('sgMsg').textContent='J幣不夠：需要 '+jfmt(Math.round(amt)+fee)+'，你有 '+jfmt(a2.cash);
+    $('sgConfirm').disabled=false;return}
+   if(side==='sell'&&sh>(ownShares||0)){
+    $('sgMsg').textContent='持股不夠：你有 '+(ownShares||0).toLocaleString()+' 股';
+    $('sgConfirm').disabled=false;return}
+  }catch(e){$('sgMsg').textContent='餘額載入失敗：'+(e.message||e)+'，再按一次重試';
+   $('sgConfirm').disabled=false;return}
+  $('sgMsg').textContent='成交中…（最多等15秒）';
+  if(!pendingTradeId)pendingTradeId='t-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+  const tradeId=pendingTradeId;
+  try{const j=await sgFetch('/api/stock/trade',{code,side,shares:sh,tradeId});
+   if(!j.ok){$('sgMsg').textContent=(j.msg||'成交失敗')+'，可改股數或再按一次';
+    if(j.error!=='save-fail')pendingTradeId=null;
+    $('sgConfirm').disabled=false;return}
+   pendingTradeId=null;sgSetCache(j.account);el.classList.remove('on');sfx('win');renderStockGame();
    toast('<div class="settleAmt win">'+(side==='buy'?'🟥 買進成功':'🟩 賣出成功')+'</div>'
-    +'<div class="settleLabel">'+code+' '+escHtml(name)+' '+sh.toLocaleString()+'股 @'+stkFmt(j.price)+'</div>'
+    +'<div class="settleLabel">'+code+' '+escHtml(name)+' '+sh.toLocaleString()+'股 @'+stkFmt(j.price||price)+'</div>'
     +'<div class="settleFormula">J幣餘額 '+jfmt(j.account.cash)+'・總資產 '+jfmt(j.account.total)+'</div>',5200);
-  }catch(e){$('sgMsg').textContent='連不上雲端或逾時，沒有成交（再按一次用新的一筆）';$('sgConfirm').disabled=false}}};
+  }catch(e){
+   // 逾時可能已成交：查一次帳戶確認，不直接叫使用者重買
+   $('sgMsg').textContent='等太久，確認有沒有成交…';
+   try{const acc=await sgLoadAccount();
+    if(acc&&(acc.trades||[]).some(t=>t.id===tradeId)){
+     pendingTradeId=null;el.classList.remove('on');sfx('win');renderStockGame();
+     toast('<div class="settleAmt win">✅ 已成交</div><div class="settleLabel">'+code+' '+escHtml(name)+' '+sh.toLocaleString()+'股</div>'
+      +'<div class="settleFormula">J幣餘額 '+jfmt(acc.cash)+'・總資產 '+jfmt(acc.total)+'</div>',5200);return}
+   }catch(e2){}
+   $('sgMsg').textContent='成交逾時、尚未確認成交。再按一次會重試同一筆，不會重複扣款';
+   $('sgConfirm').disabled=false}}};
 window.__loadStockGame=loadStockGame;
 /* v2.9.43 股王排行榜分頁 */
 let boardTab='casino',sgRankCache=null,sgRankAt=0,sgRankOpen=null;
@@ -5501,64 +5549,88 @@ function drawBeyTop(ctx,tp,cx,cy,scale){
 }
 function drawBeyArena(){
  const cv=$('beyCanvas');if(!cv||!bey)return;
- const ctx=cv.getContext('2d'),S=cv.width,cx=S/2,cy=S/2,scale=S*0.43;
+ const ctx=cv.getContext('2d'),S=cv.width,cx=S/2,cy=S/2,scale=S*0.40;
  ctx.clearRect(0,0,S,S);
- /* 亞版 X 盤（Beyblade X Stadium）：圓形碗狀盤＋盤緣齒輪軌道 Xtreme Line
-    ＋左右擊飛口 Over Zone＋下方極限口 Xtreme Zone，俯視金屬質感 */
- // 外殼（深色塑膠＋金屬邊＋螺絲）
- let g=ctx.createRadialGradient(cx-scale*0.3,cy-scale*0.35,scale*0.2,cx,cy,scale*1.16);
- g.addColorStop(0,'#4a5872');g.addColorStop(0.8,'#232f45');g.addColorStop(1,'#0b1120');
- ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*1.14,0,7);ctx.fill();
- ctx.strokeStyle='#c8d2e4';ctx.lineWidth=5;ctx.stroke();
- for(let k=0;k<12;k++){const a=k/12*Math.PI*2+0.26,sx=cx+Math.cos(a)*scale*1.085,sy=cy+Math.sin(a)*scale*1.085;
-  const sg=ctx.createRadialGradient(sx-3,sy-3,1,sx,sy,9);
-  sg.addColorStop(0,'#fff');sg.addColorStop(1,'#5a6478');
-  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,8,0,7);ctx.fill();
-  ctx.strokeStyle='rgba(0,0,0,.5)';ctx.lineWidth=2;ctx.stroke()}
- // 碗狀盤面：外高內低同心坡面陰影
- g=ctx.createRadialGradient(cx-scale*0.22,cy-scale*0.28,scale*0.08,cx,cy,scale);
- g.addColorStop(0,'#7db8ec');g.addColorStop(0.42,'#2e74bc');g.addColorStop(0.75,'#174a84');
- g.addColorStop(0.93,'#0e3464');g.addColorStop(1,'#082448');
+ /* v2.9.48 BX-10 極限衝擊戰鬥盤（照截圖）：透明方形外殼＋淺灰藍碗盤
+    ＋綠色齒輪軌道＋左右擊飛口＋下方極限口，俯視真實感 */
+ const shell=S*0.465,cut=S*0.11;
+ const shellPath=(h,c)=>{ctx.beginPath();
+  ctx.moveTo(cx-h+c,cy-h);ctx.lineTo(cx+h-c,cy-h);ctx.lineTo(cx+h,cy-h+c);
+  ctx.lineTo(cx+h,cy+h-c);ctx.lineTo(cx+h-c,cy+h);ctx.lineTo(cx-h+c,cy+h);
+  ctx.lineTo(cx-h,cy+h-c);ctx.lineTo(cx-h,cy-h+c);ctx.closePath()};
+ // 地面影子
+ ctx.fillStyle='rgba(0,0,0,.45)';shellPath(shell,cut);
+ ctx.save();ctx.translate(0,14);ctx.fill();ctx.restore();
+ // 透明外殼本體
+ let g=ctx.createLinearGradient(cx-shell,cy-shell,cx+shell,cy+shell);
+ g.addColorStop(0,'rgba(240,248,255,.96)');g.addColorStop(0.35,'rgba(196,214,232,.92)');
+ g.addColorStop(0.72,'rgba(158,178,204,.94)');g.addColorStop(1,'rgba(214,228,242,.96)');
+ shellPath(shell,cut);ctx.fillStyle=g;ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,.95)';ctx.lineWidth=6;ctx.stroke();
+ ctx.strokeStyle='rgba(90,115,145,.55)';ctx.lineWidth=2.5;ctx.stroke();
+ // 外殼內框（透明蓋邊）
+ shellPath(shell*0.93,cut*0.9);ctx.strokeStyle='rgba(255,255,255,.65)';ctx.lineWidth=10;ctx.stroke();
+ shellPath(shell*0.885,cut*0.85);ctx.strokeStyle='rgba(110,135,165,.35)';ctx.lineWidth=3;ctx.stroke();
+ // 四角黑色卡扣
+ [[-1,-1],[1,-1],[-1,1],[1,1],[0,-1],[0,1]].forEach(p=>{
+  const px=cx+p[0]*(shell*0.88),py=cy+p[1]*(shell*0.92);
+  ctx.save();ctx.translate(px,py);ctx.rotate(p[0]&&p[1]?p[0]*p[1]*Math.PI/4:0);
+  ctx.fillStyle='#141a24';ctx.beginPath();ctx.roundRect(-17,-11,34,22,5);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.35)';ctx.fillRect(-17,-11,34,5);ctx.restore()});
+ // 淺灰藍碗盤（外高內低）
+ g=ctx.createRadialGradient(cx-scale*0.25,cy-scale*0.3,scale*0.08,cx,cy,scale*1.02);
+ g.addColorStop(0,'#f4f7fc');g.addColorStop(0.45,'#dbe4f2');g.addColorStop(0.78,'#b9c9de');
+ g.addColorStop(0.94,'#93a9c4');g.addColorStop(1,'#7d95b4');
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale,0,7);ctx.fill();
- [0.86,0.68,0.5,0.32].forEach((f,i)=>{ // 坡面圈
-  ctx.strokeStyle=i%2?'rgba(0,0,0,.22)':'rgba(255,255,255,.20)';ctx.lineWidth=scale*0.035;
-  ctx.beginPath();ctx.arc(cx,cy,scale*f,0,7);ctx.stroke()});
- ctx.strokeStyle='rgba(255,255,255,.10)';ctx.lineWidth=3;
- for(let k=0;k<36;k++){const a=k/36*Math.PI*2;
-  ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale*0.16,cy+Math.sin(a)*scale*0.16);
-  ctx.lineTo(cx+Math.cos(a)*scale*0.9,cy+Math.sin(a)*scale*0.9);ctx.stroke()}
- // 中央平坦區＋X標誌
- g=ctx.createRadialGradient(cx-20,cy-24,8,cx,cy,scale*0.2);
- g.addColorStop(0,'#a8d4f6');g.addColorStop(1,'#2e74bc');
- ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*0.19,0,7);ctx.fill();
- ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=4;ctx.stroke();
- ctx.fillStyle='rgba(255,255,255,.35)';ctx.font='900 '+Math.round(S*0.085)+'px sans-serif';
- ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('X',cx,cy+2);
- // 齒輪軌道 Xtreme Line：盤緣一圈真齒條（金色梯形齒，齒輪軸咬合加速）
- for(let k=0;k<56;k++){const a=k/56*Math.PI*2;
-  ctx.save();ctx.translate(cx+Math.cos(a)*scale*0.945,cy+Math.sin(a)*scale*0.945);ctx.rotate(a+Math.PI/2);
-  const tg=ctx.createLinearGradient(0,-scale*0.03,0,scale*0.03);
-  tg.addColorStop(0,'#fff2c0');tg.addColorStop(0.5,'#e8a020');tg.addColorStop(1,'#8a5a08');
-  ctx.fillStyle=tg;ctx.beginPath();
-  ctx.moveTo(-scale*0.026,scale*0.028);ctx.lineTo(-scale*0.015,-scale*0.028);
-  ctx.lineTo(scale*0.015,-scale*0.028);ctx.lineTo(scale*0.026,scale*0.028);
-  ctx.closePath();ctx.fill();ctx.strokeStyle='rgba(60,36,0,.6)';ctx.lineWidth=1.5;ctx.stroke();
+ ctx.strokeStyle='rgba(90,115,145,.6)';ctx.lineWidth=3;ctx.stroke();
+ [0.84,0.66,0.48,0.3].forEach((f,i)=>{
+  ctx.strokeStyle=i%2?'rgba(90,115,145,.20)':'rgba(255,255,255,.55)';
+  ctx.lineWidth=scale*0.032;ctx.beginPath();ctx.arc(cx,cy,scale*f,0,7);ctx.stroke()});
+ // 中央平坦區
+ g=ctx.createRadialGradient(cx-18,cy-22,8,cx,cy,scale*0.24);
+ g.addColorStop(0,'#ffffff');g.addColorStop(1,'#c9d6e8');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*0.21,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(120,145,175,.45)';ctx.lineWidth=3;ctx.stroke();
+ // 綠色齒輪軌道 Xtreme Line（盤緣一圈，上方有真盤的缺口形狀）
+ ctx.strokeStyle='#19b83a';ctx.lineWidth=scale*0.075;ctx.lineCap='butt';
+ ctx.beginPath();ctx.arc(cx,cy,scale*0.93,-Math.PI/2+0.34,Math.PI*1.5-0.34);ctx.stroke();
+ ctx.strokeStyle='#0d8a28';ctx.lineWidth=3;
+ ctx.beginPath();ctx.arc(cx,cy,scale*0.895,-Math.PI/2+0.34,Math.PI*1.5-0.34);ctx.stroke();
+ ctx.beginPath();ctx.arc(cx,cy,scale*0.965,-Math.PI/2+0.34,Math.PI*1.5-0.34);ctx.stroke();
+ for(let k=0;k<72;k++){const a=k/72*Math.PI*2;
+  if(Math.abs(((a+Math.PI/2+Math.PI*3)%(Math.PI*2))-Math.PI)<0.34)continue; // 上方缺口
+  ctx.save();ctx.translate(cx+Math.cos(a)*scale*0.93,cy+Math.sin(a)*scale*0.93);ctx.rotate(a+Math.PI/2);
+  ctx.fillStyle=k%2?'#22c544':'#12a233';
+  ctx.beginPath();ctx.moveTo(-scale*0.02,scale*0.032);ctx.lineTo(-scale*0.011,-scale*0.032);
+  ctx.lineTo(scale*0.011,-scale*0.032);ctx.lineTo(scale*0.02,scale*0.032);ctx.closePath();ctx.fill();
   ctx.restore()}
- ctx.strokeStyle='rgba(255,215,106,.85)';ctx.lineWidth=4;
- ctx.beginPath();ctx.arc(cx,cy,scale*0.895,0,7);ctx.stroke();
- ctx.beginPath();ctx.arc(cx,cy,scale*0.995,0,7);ctx.stroke();
- // 口袋：左右擊飛口 Over（紅）＋下方極限口 Xtreme（金，齒輪加速衝出）
- [[-1,0,'擊飛口 Over 2分','#ff5a4a'],[1,0,'擊飛口 Over 2分','#ff5a4a'],[0,1,'極限口 Xtreme 3分','#ffd76a']].forEach(p=>{
-  const px=cx+p[0]*scale*1.02,py=cy+p[1]*scale*1.02;
+ // 上方缺口兩側綠色凸塊（照BX-10）
+ [-1,1].forEach(side=>{const a=-Math.PI/2+side*0.34;
+  ctx.save();ctx.translate(cx+Math.cos(a)*scale*0.9,cy+Math.sin(a)*scale*0.9);ctx.rotate(a+Math.PI/2);
+  ctx.fillStyle='#19b83a';ctx.beginPath();ctx.roundRect(-scale*0.035,-scale*0.07,scale*0.07,scale*0.14,8);ctx.fill();
+  ctx.restore()});
+ // 口袋：左右擊飛口＋下方極限口（外殼開口，淺灰藍凹槽）
+ [[-1,0,'擊飛口 Over 2分'],[1,0,'擊飛口 Over 2分'],[0,1,'極限口 Xtreme 3分']].forEach(p=>{
+  const px=cx+p[0]*scale*1.06,py=cy+p[1]*scale*1.06;
   ctx.save();ctx.translate(px,py);ctx.rotate(p[0]?Math.PI/2:0);
-  const pg=ctx.createLinearGradient(0,-scale*0.16,0,scale*0.16);
-  pg.addColorStop(0,'#000');pg.addColorStop(1,'#1a2438');
+  const pg=ctx.createLinearGradient(0,-scale*0.15,0,scale*0.15);
+  pg.addColorStop(0,'#8fa6c0');pg.addColorStop(0.5,'#c7d4e6');pg.addColorStop(1,'#e8eff8');
   ctx.fillStyle=pg;ctx.beginPath();
-  ctx.roundRect(-scale*0.27,-scale*0.14,scale*0.54,scale*0.28,scale*0.1);ctx.fill();
-  ctx.strokeStyle=p[3];ctx.lineWidth=7;ctx.stroke();
+  ctx.roundRect(-scale*0.26,-scale*0.13,scale*0.52,scale*0.26,scale*0.09);ctx.fill();
+  ctx.strokeStyle='rgba(70,95,125,.75)';ctx.lineWidth=5;ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.roundRect(-scale*0.22,-scale*0.095,scale*0.44,scale*0.19,scale*0.07);ctx.stroke();
   ctx.restore();
-  ctx.fillStyle=p[3];ctx.font='900 '+Math.round(S*0.028)+'px sans-serif';ctx.textAlign='center';
-  ctx.fillText(p[2],px,py-(p[1]?scale*0.24:scale*0.36));});
+  ctx.fillStyle='#33506e';ctx.font='900 '+Math.round(S*0.026)+'px sans-serif';ctx.textAlign='center';
+  ctx.fillText(p[2],px,py-(p[1]?scale*0.22:scale*0.34));});
+ // 透明蓋反光（斜向白光帶，壓在盤面上但不遮陀螺：陀螺後畫）
+ ctx.save();shellPath(shell,cut);ctx.clip();
+ const rg=ctx.createLinearGradient(cx-shell,cy-shell,cx+shell*0.4,cy+shell*0.2);
+ rg.addColorStop(0,'rgba(255,255,255,.5)');rg.addColorStop(0.28,'rgba(255,255,255,.08)');
+ rg.addColorStop(0.45,'rgba(255,255,255,0)');rg.addColorStop(0.72,'rgba(255,255,255,.16)');
+ rg.addColorStop(1,'rgba(255,255,255,0)');
+ ctx.fillStyle=rg;ctx.fillRect(cx-shell,cy-shell,shell*2,shell*2);
+ ctx.restore();
  const _sides=beySides();
  const tops=bey.st?bey.st.tops:[
   {cfg:_sides[0].cfg,x:-0.62,y:0,spin:100,angle:0.6,burstDone:false},
