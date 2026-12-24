@@ -2027,7 +2027,7 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  #mariScreen .row .btn{min-height:42px!important;font-size:16px!important}
  .mariLed b{font-size:16px!important}.mariPay{display:none}
 }
-/* v2.9.36 手機左半面浮動搖桿：平常隱藏，按下才出現在手指位置，鬆開消失；iPad/電腦照舊固定搖桿 */
+/* v2.9.37 手機左半面浮動搖桿：平常隱藏，按下才出現在手指位置，鬆開消失；iPad/電腦照舊固定搖桿 */
 @media(pointer:coarse) and (max-width:767px){
 #casinoScreen #casinoJoy{left:0!important;top:0!important;bottom:auto!important;transform:translate(-50%,-50%);
 opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:5}
@@ -2036,6 +2036,65 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 #casinoScreen #casinoJoy{left:0!important;top:0!important;bottom:auto!important;transform:translate(-50%,-50%);
 opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:5}
 #casinoScreen #casinoJoy.on{opacity:1;visibility:visible}}
+</style>
+<style>
+/* v2.9.37 手機直向底部不切：機台/桌改彈性高度依可用高度縮，一屏全見不捲 */
+@media(max-width:767px) and (orientation:portrait){
+ #slotScreen,#mariScreen{padding:52px 6px 6px!important;box-sizing:border-box}
+ .exitBtn{top:54px!important;min-height:42px!important;font-size:15px!important;padding:6px 12px!important}
+ /* 小瑪莉：整台 flex，燈格區彈性縮，底部按鈕永遠在畫面內 */
+ #mariScreen{display:flex;flex-direction:column}
+ #mariScreen.hidden{display:none!important}
+ .mariTitle{font-size:22px!important;margin:0 0 4px 118px!important;flex:0 0 auto;text-align:center}
+ .mariCab{flex:1 1 auto;min-height:0;width:min(97vw,540px)!important;max-width:97vw!important;
+  display:flex;flex-direction:column;padding:8px!important;box-sizing:border-box}
+ .mariLed{flex:0 0 auto;margin-bottom:6px!important}
+ .mariLed b{font-size:20px!important}
+ .mariGrid{flex:1 1 auto;min-height:0;grid-template-rows:repeat(7,minmax(0,1fr))}
+ .mariCell{aspect-ratio:auto!important;min-height:0}
+ .mariCenter{min-height:0;overflow:hidden}
+ .mariCenter .big{font-size:30px!important}.mariCenter b{font-size:20px!important}
+ .mariCenter span{font-size:12.5px!important;line-height:1.3}
+ .mariBets{flex:0 0 auto;margin-top:7px!important}
+ .mariBetBtn{min-height:44px!important}
+ #mariScreen .row{flex:0 0 auto;margin-top:7px!important}
+ #mariScreen .row .btn{min-height:48px!important}
+ #mariStart{min-height:52px!important;font-size:22px!important}
+ .mariPay{flex:0 0 auto;margin-top:5px!important;font-size:12px!important;line-height:1.35!important}
+ /* 拉霸：整台 flex，十連抽清單可縮不切第9/10抽 */
+ .slotCab{height:calc(100dvh - 60px)!important;max-height:calc(100dvh - 60px)!important;
+  width:min(97vw,600px);padding:8px 10px!important;box-sizing:border-box}
+ .slotMarquee{padding:4px 4px 5px!important}
+ .mqLights{font-size:13px!important;letter-spacing:7px!important;line-height:1.1}
+ .slotTitle{font-size:26px!important;line-height:1.15}
+ .slotLedRow{margin:6px 0!important}
+ .slotLedRow b{font-size:20px!important}
+ .slotBody{flex:1 1 auto;min-height:64px}
+ .slotMsg{font-size:16px!important;min-height:22px!important}
+ .slotPay{font-size:12px!important;line-height:1.4!important;margin-top:3px!important}
+ .slotCab .betRow{margin:5px auto!important}
+ .slotBetBtn{min-height:42px!important}
+ .slotPullBtn{min-height:50px!important;font-size:22px!important}
+ .slotTenBtn{min-height:50px!important;font-size:19px!important;padding:4px 16px!important}
+ .slotTenList{flex:0 1 auto;min-height:0;height:auto!important;max-height:118px;margin-top:6px!important}
+ .slotTenList div{font-size:12.5px!important;padding:2px 4px!important}
+ .coinTray{display:none!important}
+ /* 21點/棋/麻將/牌類：頂部留白縮小，內容依高度縮 */
+ #bjScreen{padding:52px 6px 6px!important}
+ .bjBigBtn{min-height:50px!important}
+ #gameScreen,#mahjongScreen,#pokerScreen,#campaignScreen,#cupScreen{padding:52px 6px 6px!important}
+ /* 廣播橫幅：移到錢包下方緊湊版，有X可關，不蓋底部按鈕 */
+ #broadcastBanner{top:50px!important;padding:7px 10px!important}
+ #broadcastBanner .bcText{font-size:14px!important;line-height:1.35!important}
+ #settleToast{top:50px!important}
+}
+@media(max-width:767px) and (orientation:portrait) and (max-height:700px){
+ .mariPay,.slotPay{display:none!important}
+ .mariBetBtn{min-height:40px!important}
+ #mariScreen .row .btn{min-height:44px!important}
+ .slotTenList{max-height:96px}
+ .slotTitle{font-size:23px!important}
+}
 </style>
 </head><body>
 
@@ -2225,12 +2284,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.36</div>
-<script src="qrcode.min.js?v=2936"></script>
-<script src="games.js?v=2936"></script>
-<script src="app.js?v=2936"></script>
-<script src="mahjong.js?v=2936"></script>
-<script src="poker.js?v=2936"></script>
-<script src="hls.min.js?v=2936"></script>
-<script src="casino.js?v=2936"></script>
+<div id="version">v2.9.37</div>
+<script src="qrcode.min.js?v=2937"></script>
+<script src="games.js?v=2937"></script>
+<script src="app.js?v=2937"></script>
+<script src="mahjong.js?v=2937"></script>
+<script src="poker.js?v=2937"></script>
+<script src="hls.min.js?v=2937"></script>
+<script src="casino.js?v=2937"></script>
 </body></html>

@@ -401,8 +401,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2936'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2936'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2937'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2937'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -4715,7 +4715,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 else bindCasino();
 
 /* ===== v2.3.3 滿版：遊戲畫面自動縮放一屏看完，不用拉 ===== */
-const FIT_IDS=['gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','slotScreen','mariScreen'];
+const FIT_IDS=['gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','slotScreen','mariScreen','bjScreen'];
 /* v2.6.5 棋盤/牌桌雙指縮放：倍率與平移記在元素上，單指操作照舊不擋按鈕 */
 function userZoomOf(el){return parseFloat(el.dataset.userZoom||'1')||1}
 function fitScreen(el){
@@ -4729,7 +4729,7 @@ function fitScreen(el){
  const vw=(window.visualViewport&&window.visualViewport.width)||window.innerWidth;
  const vh=(window.visualViewport&&window.visualViewport.height)||window.innerHeight;
  // v2.8.8 拉霸版面本身就滿版固定高度，自動縮放不套用（只留雙指縮放），避免內容變高就越縮越小、底部被切
- const sc=el.id==='slotScreen'?1:Math.min(1,vw/Math.max(1,sw),vh/Math.max(1,sh));
+ const sc=Math.min(1,vw/Math.max(1,sw),vh/Math.max(1,sh)); // v2.9.37 拉霸也納入自動縮放，底部不切
  const total=sc*uz;
  el.style.transformOrigin='top center'; // v2.8.0 以頂端為原點縮小，底部不再被推出畫面切掉
  const tr=(total<0.999||total>1.001||px||py)?('translate('+px+'px,'+py+'px) scale('+total+')'):'none';
@@ -4771,6 +4771,7 @@ FIT_IDS.forEach(id=>{const el=$(id);if(!el)return;
  new MutationObserver(()=>requestAnimationFrame(()=>fitScreen(el)))
   .observe(el,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});});
 window.addEventListener('resize',fitAll);
+if(window.visualViewport)window.visualViewport.addEventListener('resize',fitAll);
 setInterval(fitAll,700);
 
 /* ===== v2.5.1 練功房打怪：角色移動＋隨機怪物＋一隻$100＋每角色專屬技能 =====
