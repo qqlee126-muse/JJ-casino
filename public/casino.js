@@ -288,7 +288,7 @@ window.__maybeCompensate278=maybeCompensate278;
 if(nameConfirmed)maybeCompensate278(1500);
 
 /* ---------- 賭城場景 ---------- */
-const W=2100,H=4120; // v2.9.17 下方加傳送門區 // v2.8.3 入口下方加辦公室，場地加高 // v2.3.6 路留大：場地放大、桌距拉開
+const W=2600,H=5150; // v2.9.21 場地加大：桌距拉開、走道更寬
 // type: chess(休閒,不算錢) train(練功段位,不算錢) cup(盃賽算錢) money(麻將/撲克算錢) texas(買入) slot counter
 const TABLES=[
  // 櫃檯區（最上面）
@@ -377,6 +377,20 @@ const PORTALS=[
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
+/* v2.9.21 場地加大重排：欄距 690→870、行距 380→500，走道更寬不擠 */
+(function(){
+ const col={360:430,1050:1300,1740:2170};
+ const row={470:520,900:1020,1280:1520,1680:2020,2080:2520,2460:3020};
+ TABLES.forEach(tb=>{tb.x=col[tb.x]||tb.x;tb.y=row[tb.y]||tb.y});
+ slots.forEach((s,i)=>{s.x=[260,720,1880,2340][i];s.y=3520});
+ mariTable.x=1300;mariTable.y=3520;
+ wardrobe.x=430;wardrobe.y=3950;boardSign.x=1300;boardSign.y=3950;arenaDoor.x=2170;arenaDoor.y=3950;
+ jukebox.x=850;jukebox.y=4180;statue.x=1750;statue.y=4180;
+ STOCK.x=60;STOCK.y=4380;OFFICE.x=1780;OFFICE.y=4380;
+ stockWall.x=370;stockWall.y=4470;stockPc.x=370;stockPc.y=4660;stockNpc.x=588;stockNpc.y=4702;
+ officeCctv.x=1950;officeCctv.y=4555;officeMgr.x=2250;officeMgr.y=4555;
+ PORTALS.forEach((pt,i)=>{pt.x=[430,1300,2170][i];pt.y=4920});
+})();
 const TRAIN_GAMES=[['xiangqi','明棋'],['banqi','暗棋'],['gomoku','五子棋'],['chess','西洋棋'],['go','圍棋'],['reversi','黑白棋']];
 let trainSel='xiangqi';
 /* 換角色清單（資料驅動）：使用者給圖後加一筆 {id,name,sprite,ready:true} 即可。
@@ -437,16 +451,16 @@ const CHARACTERS=[
  {id:'rock-kaiju',name:'抱石怪獸',sprite:'rock-kaiju',ready:true,dir8:true,monster:true,note:'怪獸・八方向＋走路圖'},
 ];
 function curSkin(){return CHARACTERS.find(k=>k.id===(wallet.skin||'jj')&&k.ready)||CHARACTERS[0]}
-const player={x:1050,y:2780,vx:0,vy:0,face:1,phase:0,moving:false,idle:0,dest:null,dir:2,dirTarget:2,turnT:0,dist:0};
+const player={x:1300,y:3720,vx:0,vy:0,face:1,phase:0,moving:false,idle:0,dest:null,dir:2,dirTarget:2,turnT:0,dist:0};
 const DIR8=['e','se','s','sw','w','nw','n','ne']; // 0右 1右下 2下(正面) 3左下 4左 5左上 6上(背面) 7右上
 let cam={x:0,y:H-1100},nearTable=null,lastTableId=null,running=false,lastT=0;
 /* v2.6.5 縮放視野：雙指捏合縮放＋拖曳平移、點兩下還原、記住倍率 */
 let viewZoom=1,panOff={x:0,y:0};
-try{viewZoom=Math.max(0.5,Math.min(2.4,parseFloat(localStorage.getItem('casinoZoomV1'))||1))}catch(e){}
-function baseScale(vw){return Math.max(0.36,Math.min(vw>700?0.62:0.72,vw/920))}
+try{viewZoom=Math.max(0.55,Math.min(2.4,parseFloat(localStorage.getItem('casinoZoomV2'))||1))}catch(e){} // v2.9.21 舊縮放重置，手機預設拉遠
+function baseScale(vw){return vw<=640?vw/1180:vw<=700?vw/1050:Math.max(0.36,Math.min(0.62,vw/920))} // v2.9.21 手機一屏看更多桌
 function effScale(vw){return baseScale(vw)*viewZoom}
-function setZoom(z){if(!isFinite(z))z=1;viewZoom=Math.max(0.5,Math.min(2.4,z));
- try{localStorage.setItem('casinoZoomV1',String(viewZoom))}catch(e){}
+function setZoom(z){if(!isFinite(z))z=1;viewZoom=Math.max(0.55,Math.min(2.4,z));
+ try{localStorage.setItem('casinoZoomV2',String(viewZoom))}catch(e){}
  const b=$('casinoZoomVal');if(b)b.textContent=Math.round(viewZoom*100)+'%'}
 window.__casinoZoom=function(){return viewZoom};
 const keys={};
@@ -458,7 +472,7 @@ const HAIRS=['#191919','#5a3418','#e8c85a','#c0c0c8','#ff9ec4','#7d3c98','#e86a2
 const SKINS=['#f2c79b','#e8b184','#c98a5a','#ffe0bd'];
 let npcSeed=0;
 function mkNpc(x,y,seated,walk){const i=npcSeed++;
- return{x:x,y:y,seated:!!seated,walk:!!walk,tx:1050,ty:1680,
+ return{x:x,y:y,seated:!!seated,walk:!!walk,tx:1300,ty:2020,
   color:NPC_COLORS[i%8],hair:HAIRS[i%HAIRS.length],skin:SKINS[i%SKINS.length],
   hairStyle:i%4,phase:(i*1.37)%6,wait:(i%5)*0.7,chips:1000*(1+i%9),
   bubble:['🀄','♠️','+2','🃏','🍒','帥','🎰','⭐'][i%8],face:i%2?1:-1,dir:i%2?4:0,dirTarget:i%2?4:0,turnT:0,dist:(i*53)%176,sprite:NPC_SPRITES[(i*11)%NPC_SPRITES.length]}}
@@ -476,7 +490,7 @@ seatNpc(mariTable.x+230,mariTable.y+120,-1);
 [150,270,390,510].forEach(x=>{const n=mkNpc(x,3545,true);n.face=1;n.dir=n.dirTarget=6;n.bubble='📈';npcs.push(n)});
 [210,450].forEach(x=>{const n=mkNpc(x,3665,true);n.face=-1;n.dir=n.dirTarget=6;n.bubble='💰';npcs.push(n)});
 // 走動客人（照預覽圖密度）
-const AISLE_X=[110,705,1395,1990],AISLE_Y=[690,1090,1480,1880,2270,2660,3050];
+const AISLE_X=[140,865,1735,2460],AISLE_Y=[770,1270,1770,2270,2770,3270,3750];
 for(let i=0;i<15;i++){const n=mkNpc(AISLE_X[i%4],AISLE_Y[i%7],false,true);
  n.tx=AISLE_X[(i+1)%4];n.ty=AISLE_Y[(i+3)%7];npcs.push(n)}
 // 碰撞只擋桌腳/機台底座，路與牆邊都走得到
@@ -925,27 +939,27 @@ function drawOffice(ctx,time){
  pxR(ctx,x+16,y-88,74,80,'#a8121f');ctx.fillStyle='#ffd76a';ctx.font='900 34px sans-serif';ctx.textAlign='center';
  ctx.fillText('發',x+53,y-38);
  // 兩張辦公桌＋電腦
- [[1490,'🖥️ 監視器'],[1790,'🧑‍💼 主管']].forEach((d,di)=>{
+ [[1840,'🖥️ 監視器'],[2140,'🧑‍💼 主管']].forEach((d,di)=>{
   const dx=d[0];
-  pxR(ctx,dx,3400,220,58,'#6e451a');pxR(ctx,dx,3400,220,12,'#a8743a');
-  pxR(ctx,dx+10,3458,18,34,'#4a2c10');pxR(ctx,dx+192,3458,18,34,'#4a2c10');
+  pxR(ctx,dx,4450,220,58,'#6e451a');pxR(ctx,dx,4450,220,12,'#a8743a');
+  pxR(ctx,dx+10,4508,18,34,'#4a2c10');pxR(ctx,dx+192,4508,18,34,'#4a2c10');
   // 螢幕
-  pxR(ctx,dx+58,3326,104,74,'#16161e');
+  pxR(ctx,dx+58,4376,104,74,'#16161e');
   if(di===0){ // 監視器九宮格小畫面閃爍
    for(let r=0;r<2;r++)for(let c=0;c<3;c++){
-    pxR(ctx,dx+64+c*32,3332+r*32,28,28,['#1e4a6e','#5a1f3a','#17663a','#6e4a1f','#3a2a6e','#2456a6'][(r*3+c+Math.floor(time*2))%6]);}
-   if(Math.floor(time*2)%2===0){ctx.fillStyle='#ff2e2e';ctx.beginPath();ctx.arc(dx+150,3336,5,0,7);ctx.fill()}
+    pxR(ctx,dx+64+c*32,4382+r*32,28,28,['#1e4a6e','#5a1f3a','#17663a','#6e4a1f','#3a2a6e','#2456a6'][(r*3+c+Math.floor(time*2))%6]);}
+   if(Math.floor(time*2)%2===0){ctx.fillStyle='#ff2e2e';ctx.beginPath();ctx.arc(dx+150,4386,5,0,7);ctx.fill()}
   }else{ // 主管電腦：賠付圖表
-   pxR(ctx,dx+64,3332,92,62,'#d9fbff');
-   [26,44,18,54].forEach((bh,i)=>pxR(ctx,dx+72+i*22,3388-bh,14,bh,['#37e08a','#ff6b5a','#ffd76a','#4db2ff'][i]));
+   pxR(ctx,dx+64,4382,92,62,'#d9fbff');
+   [26,44,18,54].forEach((bh,i)=>pxR(ctx,dx+72+i*22,4438-bh,14,bh,['#37e08a','#ff6b5a','#ffd76a','#4db2ff'][i]));
   }
-  pxR(ctx,dx+98,3400,24,10,'#333');pxR(ctx,dx+66,3414,88,12,'#2c2c34'); // 鍵盤
-  ctx.fillStyle='#ffe9b8';ctx.font='900 21px sans-serif';ctx.fillText(d[1],dx+110,3486);
+  pxR(ctx,dx+98,4450,24,10,'#333');pxR(ctx,dx+66,4464,88,12,'#2c2c34'); // 鍵盤
+  ctx.fillStyle='#ffe9b8';ctx.font='900 21px sans-serif';ctx.fillText(d[1],dx+110,4536);
  });
  // 主管坐椅子上（西裝像素人，坐在右桌後）
- drawChair(ctx,1900,3452);
- drawPersonDefault(ctx,1900,3464,0.78,'#26324a',time*2,false,-1,false,true,{skin:'#f2c79b',hair:'#22222c',hairStyle:0});
- ctx.fillStyle='#ffe27a';ctx.font='900 20px sans-serif';ctx.fillText('主管',1900,3308);
+ drawChair(ctx,2250,4502);
+ drawPersonDefault(ctx,2250,4514,0.78,'#26324a',time*2,false,-1,false,true,{skin:'#f2c79b',hair:'#22222c',hairStyle:0});
+ ctx.fillStyle='#ffe27a';ctx.font='900 20px sans-serif';ctx.fillText('主管',2250,4358);
  // 檔案櫃＋盆栽＋沙發
  pxR(ctx,x+18,y+150,64,150,'#5a5a68');[0,1,2].forEach(i=>{pxR(ctx,x+24,y+160+i*48,52,38,'#76768a');pxR(ctx,x+42,y+176+i*48,16,6,'#333')});
  drawSprite(ctx,'plant',x+o.w-44,y+o.h-24,96,false);
@@ -956,34 +970,68 @@ function drawOffice(ctx,time){
  pxR(ctx,x-14,y+150,16,120,'#ffd76a'); // 門框亮邊
  ctx.fillStyle='#ffe27a';ctx.font='900 24px sans-serif';
  ctx.save();ctx.translate(x-34,y+210);ctx.rotate(-Math.PI/2);ctx.fillText('🚪 辦公室',0,0);ctx.restore();
- if(nearTable===officeCctv){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(1482,3318,236,146)}
- if(nearTable===officeMgr){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(1782,3318,236,146)}
+ if(nearTable===officeCctv){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(1832,4368,236,146)}
+ if(nearTable===officeMgr){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(2132,4368,236,146)}
 }
-function drawOfficeRoof(ctx,time){
+function drawOfficeRoof(ctx,time){ // v2.9.21 辦公室漂亮門面：玻璃帷幕＋金招牌＋燈泡＋雨棚
  const o=OFFICE,inside=inOffice(player.x,player.y);
- ctx.save();ctx.globalAlpha=inside?0.10:0.96; // 進去天花板變透明
- // 屋頂斜面（像素瓦片）
- const g=ctx.createLinearGradient(o.x,o.y-150,o.x,o.y+o.h);
- g.addColorStop(0,'#6e2438');g.addColorStop(1,'#3d1220');
- ctx.fillStyle=g;
- ctx.beginPath();ctx.moveTo(o.x-26,o.y-96);ctx.lineTo(o.x+70,o.y-168);
- ctx.lineTo(o.x+o.w+26,o.y-168);ctx.lineTo(o.x+o.w+26,o.y+o.h+14);
- ctx.lineTo(o.x-26,o.y+o.h+14);ctx.closePath();ctx.fill();
- ctx.strokeStyle='rgba(255,190,80,.35)';ctx.lineWidth=3;
- for(let j=0;j<9;j++){ctx.beginPath();ctx.moveTo(o.x-20,o.y-70+j*52);ctx.lineTo(o.x+o.w+20,o.y-70+j*52);ctx.stroke()}
- for(let i=0;i<11;i++){ctx.beginPath();ctx.moveTo(o.x+i*62,o.y-150);ctx.lineTo(o.x+i*62-30,o.y+o.h+10);ctx.stroke()}
- ctx.strokeStyle='#ffd76a';ctx.lineWidth=7;
- ctx.beginPath();ctx.moveTo(o.x-26,o.y-96);ctx.lineTo(o.x+70,o.y-168);
- ctx.lineTo(o.x+o.w+26,o.y-168);ctx.lineTo(o.x+o.w+26,o.y+o.h+14);
- ctx.lineTo(o.x-26,o.y+o.h+14);ctx.closePath();ctx.stroke();
- if(!inside){
-  ctx.fillStyle='#ffe27a';ctx.font='900 46px sans-serif';ctx.textAlign='center';
-  ctx.shadowColor='#ff2e88';ctx.shadowBlur=18;
-  ctx.fillText('🏢 辦公室',o.x+o.w/2,o.y+120);ctx.shadowBlur=0;
-  ctx.fillStyle='#ffe9b8';ctx.font='900 27px sans-serif';
-  ctx.fillText('監視室・主管在裡面',o.x+o.w/2,o.y+166);
-  ctx.fillText('← 從左邊門走進去',o.x+o.w/2,o.y+212);
- }
+ ctx.save();ctx.globalAlpha=inside?0.10:0.97;
+ const x=o.x,y=o.y,w=o.w,h=o.h;
+ // 建築本體：深紫牆面＋側面陰影
+ const g=ctx.createLinearGradient(x,y-170,x,y+h);
+ g.addColorStop(0,'#4a2c5e');g.addColorStop(.5,'#38204a');g.addColorStop(1,'#241432');
+ ctx.fillStyle=g;ctx.fillRect(x-18,y-150,w+36,h+164);
+ ctx.fillStyle='rgba(0,0,0,.28)';ctx.fillRect(x+w-70,y-150,88,h+164);
+ // 屋頂女兒牆＋金邊＋小塔燈
+ pxR(ctx,x-30,y-178,w+60,34,'#2c183e');pxR(ctx,x-30,y-178,w+60,7,'#ffd76a');
+ [x+40,x+w/2,x+w-40].forEach((lx,i)=>{pxR(ctx,lx-4,y-214,8,38,'#c99a5b');
+  ctx.fillStyle=Math.floor(time*2+i)%2?'#ffe27a':'#ff9a3a';
+  ctx.beginPath();ctx.arc(lx,y-222,13,0,7);ctx.fill();
+  const lg=ctx.createRadialGradient(lx,y-222,4,lx,y-222,64);
+  lg.addColorStop(0,'rgba(255,226,122,.5)');lg.addColorStop(1,'rgba(255,226,122,0)');
+  ctx.fillStyle=lg;ctx.beginPath();ctx.arc(lx,y-222,64,0,7);ctx.fill()});
+ // 招牌板：黑底金框＋霓虹字＋跑馬燈泡
+ pxR(ctx,x+36,y-138,w-72,86,'#180c26');ctx.strokeStyle='#ffd76a';ctx.lineWidth=5;
+ ctx.strokeRect(x+36,y-138,w-72,86);
+ for(let i=0;i<16;i++){const bx=x+58+i*((w-116)/15);
+  ctx.fillStyle=Math.floor(time*3+i)%2?'#ffe27a':'#ff5aa8';
+  ctx.beginPath();ctx.arc(bx,y-130,6,0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(bx,y-60,6,0,7);ctx.fill()}
+ ctx.textAlign='center';ctx.shadowColor='#ff2e88';ctx.shadowBlur=20;
+ ctx.fillStyle='#ffe9f4';ctx.font='900 52px sans-serif';
+ ctx.fillText('🏢 辦公室',x+w/2,y-76);ctx.shadowBlur=0;
+ // 玻璃帷幕：三面大窗＋反光斜紋＋窗內人影/監視螢幕
+ [0,1,2].forEach(i=>{const wx=x+42+i*((w-84)/3),ww=(w-84)/3-18;
+  const wg=ctx.createLinearGradient(wx,y-30,wx+ww,y+190);
+  wg.addColorStop(0,'#bfe8ff');wg.addColorStop(.45,'#5a8ab0');wg.addColorStop(1,'#2c4a6e');
+  ctx.fillStyle=wg;ctx.fillRect(wx,y-30,ww,220);
+  ctx.fillStyle='rgba(255,255,255,.34)';
+  ctx.beginPath();ctx.moveTo(wx+18,y+190);ctx.lineTo(wx+ww*0.55,y-30);
+  ctx.lineTo(wx+ww*0.8,y-30);ctx.lineTo(wx+ww*0.42,y+190);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#c99a5b';ctx.lineWidth=6;ctx.strokeRect(wx,y-30,ww,220);
+  pxR(ctx,wx+ww/2-3,y-30,6,220,'#c99a5b');pxR(ctx,wx,y+76,ww,6,'#c99a5b');
+  if(i===1){for(let r=0;r<2;r++)for(let c=0;c<3;c++)
+    pxR(ctx,wx+16+c*((ww-32)/3),y+96+r*42,(ww-44)/3,36,['#1e4a6e','#5a1f3a','#17663a','#6e4a1f','#3a2a6e','#2456a6'][(r*3+c+Math.floor(time*2))%6])}
+  else{ctx.fillStyle='rgba(20,16,36,.55)';
+   ctx.beginPath();ctx.arc(wx+ww/2,y+118,24,0,7);ctx.fill();
+   ctx.beginPath();ctx.ellipse(wx+ww/2,y+172,40,34,0,0,7);ctx.fill()}});
+ // 雨棚條紋＋門口金光（左門）
+ for(let i=0;i<12;i++)pxR(ctx,x+30+i*((w-60)/12),y+202,(w-60)/12,26,i%2?'#7a1f3a':'#f2e2c8');
+ pxR(ctx,x+30,y+226,w-60,7,'#ffd76a');
+ const dg=ctx.createRadialGradient(x+8,y+290,8,x+8,y+290,150);
+ dg.addColorStop(0,'rgba(255,214,106,.65)');dg.addColorStop(1,'rgba(255,214,106,0)');
+ ctx.fillStyle=dg;ctx.beginPath();ctx.arc(x+8,y+290,150,0,7);ctx.fill();
+ pxR(ctx,x-16,y+238,34,122,'#ffe9b8');ctx.strokeStyle='#c99a5b';ctx.lineWidth=5;
+ ctx.strokeRect(x-16,y+238,34,122);
+ ctx.fillStyle='#ffe27a';ctx.font='900 25px sans-serif';
+ ctx.save();ctx.translate(x-42,y+300);ctx.rotate(-Math.PI/2);
+ ctx.fillText('🚪 從左邊門進',0,0);ctx.restore();
+ // 門口盆栽＋紅毯
+ drawSprite(ctx,'plant',x+52,y+h+6,104,false);drawSprite(ctx,'plant',x+w-52,y+h+6,104,true);
+ pxR(ctx,x+70,y+h-6,w-140,20,'#a8121f');pxR(ctx,x+70,y+h-6,w-140,5,'#ffd76a');
+ if(!inside){ctx.fillStyle='#ffe9b8';ctx.font='900 26px sans-serif';
+  ctx.shadowColor='#000';ctx.shadowBlur=8;
+  ctx.fillText('監視室・主管在裡面',x+w/2,y+292);ctx.shadowBlur=0}
  ctx.restore();
 }
 
@@ -1024,27 +1072,27 @@ function drawStockRoom(ctx,time){
  ctx.fillStyle='#5a3a1a';ctx.font='900 17px sans-serif';ctx.textAlign='center';ctx.fillText('行情表',x+61,y+86);
  for(let i=0;i<6;i++)pxR(ctx,x+28,y+98+i*13,66,4,'rgba(90,58,26,.45)');
  // 復古長木桌＋老式電腦＋老電話＋煙灰缸(年代感擺飾)
- pxR(ctx,120,3560,480,34,'#6e451a');pxR(ctx,120,3560,480,10,'#a8743a');
- pxR(ctx,140,3594,20,44,'#4a2c10');pxR(ctx,560,3594,20,44,'#4a2c10');
+ pxR(ctx,120,4610,480,34,'#6e451a');pxR(ctx,120,4610,480,10,'#a8743a');
+ pxR(ctx,140,4644,20,44,'#4a2c10');pxR(ctx,560,4644,20,44,'#4a2c10');
  [190,360,510].forEach((mx,i)=>{
-  pxR(ctx,mx-42,3496,84,58,'#d8cfb8');pxR(ctx,mx-34,3504,68,42,'#10240f');
+  pxR(ctx,mx-42,4546,84,58,'#d8cfb8');pxR(ctx,mx-34,4554,68,42,'#10240f');
   ctx.fillStyle='#37e08a';ctx.font='900 15px monospace';ctx.textAlign='center';
-  const q=stockData.top[i];ctx.fillText(q?q.code:'----',mx,3524);
-  ctx.fillStyle=q?stkColor(q.change):'#37e08a';ctx.fillText(q?stkFmt(q.price):'--',mx,3542);
-  pxR(ctx,mx-30,3554,60,8,'#b8ac90');});
+  const q=stockData.top[i];ctx.fillText(q?q.code:'----',mx,4574);
+  ctx.fillStyle=q?stkColor(q.change):'#37e08a';ctx.fillText(q?stkFmt(q.price):'--',mx,4592);
+  pxR(ctx,mx-30,4604,60,8,'#b8ac90');});
  // 老電話（黑色轉盤）
- pxR(ctx,612,3548,44,16,'#1c1c22');ctx.fillStyle='#1c1c22';ctx.beginPath();ctx.arc(634,3544,15,0,7);ctx.fill();
- ctx.fillStyle='#f3e6c8';ctx.beginPath();ctx.arc(634,3544,7,0,7);ctx.fill();
- pxR(ctx,606,3532,10,14,'#1c1c22');pxR(ctx,652,3532,10,14,'#1c1c22');
+ pxR(ctx,612,4598,44,16,'#1c1c22');ctx.fillStyle='#1c1c22';ctx.beginPath();ctx.arc(634,4594,15,0,7);ctx.fill();
+ ctx.fillStyle='#f3e6c8';ctx.beginPath();ctx.arc(634,4594,7,0,7);ctx.fill();
+ pxR(ctx,606,4582,10,14,'#1c1c22');pxR(ctx,652,4582,10,14,'#1c1c22');
  // 煙灰缸年代感擺飾（不鼓勵抽菸，純復古道具）
- ctx.fillStyle='#8a8a92';ctx.beginPath();ctx.ellipse(150,3548,20,8,0,0,7);ctx.fill();
- ctx.fillStyle='#5a5a62';ctx.beginPath();ctx.ellipse(150,3546,13,5,0,0,7);ctx.fill();
+ ctx.fillStyle='#8a8a92';ctx.beginPath();ctx.ellipse(150,4598,20,8,0,0,7);ctx.fill();
+ ctx.fillStyle='#5a5a62';ctx.beginPath();ctx.ellipse(150,4596,13,5,0,0,7);ctx.fill();
  // 很多椅子（兩排看盤椅）
- [150,270,390,510].forEach(cx=>drawChair(ctx,cx,3568));
- [210,450].forEach(cx=>drawChair(ctx,cx,3688));
+ [150,270,390,510].forEach(cx=>drawChair(ctx,cx,4618));
+ [210,450].forEach(cx=>drawChair(ctx,cx,4738));
  // 營業員：櫃檯後接電話＋走動一位
- drawPersonDefault(ctx,634,3520,0.8,'#26324a',time*2,false,-1,false,true,{skin:'#f2c79b',hair:'#22222c',hairStyle:0});
- ctx.fillStyle='#ffe27a';ctx.font='900 19px sans-serif';ctx.textAlign='center';ctx.fillText('營業員',634,3418);
+ drawPersonDefault(ctx,634,4570,0.8,'#26324a',time*2,false,-1,false,true,{skin:'#f2c79b',hair:'#22222c',hairStyle:0});
+ ctx.fillStyle='#ffe27a';ctx.font='900 19px sans-serif';ctx.textAlign='center';ctx.fillText('營業員',634,4468);
  const wx2=x+150+Math.abs(Math.sin(time*0.35))*300;
  drawPersonDefault(ctx,wx2,y+318,0.85,'#7a1f3a',time*7,true,Math.cos(time*0.35)>0?1:-1,false,false,{skin:'#e8b184',hair:'#3a2415',hairStyle:1});
  // v2.9.19 股票行動購 NPC：西裝營業員站門口內側，閃光圈＋跳箭頭＋頭上推銷對話框，一進門就看到
@@ -1092,26 +1140,69 @@ function drawStockRoom(ctx,time){
  ctx.save();ctx.translate(x+o.w+34,y+210);ctx.rotate(Math.PI/2);ctx.fillText('📈 股票觀看室',0,0);ctx.restore();
  if(nearTable&&nearTable.kind==='stock'){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(x+16,y-104,o.w-32,240)}
 }
-function drawStockRoof(ctx,time){
+function drawStockRoof(ctx,time){ // v2.9.21 股票室漂亮門面：70年代證券行玻璃門面＋行情跑馬燈
  const o=STOCK,inside=inStock(player.x,player.y);
- ctx.save();ctx.globalAlpha=inside?0.10:0.96;
- const g=ctx.createLinearGradient(o.x,o.y-150,o.x,o.y+o.h);
- g.addColorStop(0,'#5e3a1a');g.addColorStop(1,'#33200e');ctx.fillStyle=g;
- ctx.beginPath();ctx.moveTo(o.x-26,o.y-96);ctx.lineTo(o.x+70,o.y-168);
- ctx.lineTo(o.x+o.w+26,o.y-168);ctx.lineTo(o.x+o.w+26,o.y+o.h+14);
- ctx.lineTo(o.x-26,o.y+o.h+14);ctx.closePath();ctx.fill();
- ctx.strokeStyle='rgba(255,196,90,.35)';ctx.lineWidth=3;
- for(let j=0;j<9;j++){ctx.beginPath();ctx.moveTo(o.x-20,o.y-70+j*52);ctx.lineTo(o.x+o.w+20,o.y-70+j*52);ctx.stroke()}
- ctx.strokeStyle='#ffd76a';ctx.lineWidth=7;
- ctx.beginPath();ctx.moveTo(o.x-26,o.y-96);ctx.lineTo(o.x+70,o.y-168);
- ctx.lineTo(o.x+o.w+26,o.y-168);ctx.lineTo(o.x+o.w+26,o.y+o.h+14);
- ctx.lineTo(o.x-26,o.y+o.h+14);ctx.closePath();ctx.stroke();
- if(!inside){ctx.fillStyle='#ffe27a';ctx.font='900 44px sans-serif';ctx.textAlign='center';
-  ctx.shadowColor='#ff8c1a';ctx.shadowBlur=18;
-  ctx.fillText('📈 股票觀看室',o.x+o.w/2,o.y+120);ctx.shadowBlur=0;
-  ctx.fillStyle='#ffe9b8';ctx.font='900 27px sans-serif';
-  ctx.fillText('加權指數・成交量前10・查股價',o.x+o.w/2,o.y+166);
-  ctx.fillText('從右邊門走進去 →',o.x+o.w/2,o.y+212);}
+ ctx.save();ctx.globalAlpha=inside?0.10:0.97;
+ const x=o.x,y=o.y,w=o.w,h=o.h;
+ // 建築本體：暖木牆＋磚紋
+ const g=ctx.createLinearGradient(x,y-170,x,y+h);
+ g.addColorStop(0,'#7a4a24');g.addColorStop(.5,'#5e3618');g.addColorStop(1,'#3a2010');
+ ctx.fillStyle=g;ctx.fillRect(x-18,y-150,w+36,h+164);
+ ctx.strokeStyle='rgba(0,0,0,.22)';ctx.lineWidth=3;
+ for(let j=0;j<12;j++){ctx.beginPath();ctx.moveTo(x-18,y-120+j*44);ctx.lineTo(x+w+18,y-120+j*44);ctx.stroke()}
+ for(let i=0;i<10;i++){ctx.beginPath();ctx.moveTo(x+i*66,y-150);ctx.lineTo(x+i*66-24,y+h+14);ctx.stroke()}
+ // 屋頂招牌架＋燈泡
+ pxR(ctx,x-30,y-178,w+60,34,'#33200e');pxR(ctx,x-30,y-178,w+60,7,'#ffb84d');
+ pxR(ctx,x+36,y-138,w-72,86,'#1a0f08');ctx.strokeStyle='#ffb84d';ctx.lineWidth=5;
+ ctx.strokeRect(x+36,y-138,w-72,86);
+ for(let i=0;i<16;i++){const bx=x+58+i*((w-116)/15);
+  ctx.fillStyle=Math.floor(time*3+i)%2?'#ffb84d':'#ff4d4d';
+  ctx.beginPath();ctx.arc(bx,y-130,6,0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(bx,y-60,6,0,7);ctx.fill()}
+ ctx.textAlign='center';ctx.shadowColor='#ff8c1a';ctx.shadowBlur=20;
+ ctx.fillStyle='#ffe9b8';ctx.font='900 50px sans-serif';
+ ctx.fillText('📈 股票觀看室',x+w/2,y-76);ctx.shadowBlur=0;
+ // 行情跑馬燈條（真指數）
+ pxR(ctx,x+30,y-40,w-60,38,'#101408');ctx.strokeStyle='#8a6a3a';ctx.lineWidth=4;
+ ctx.strokeRect(x+30,y-40,w-60,38);
+ const ix=stockData.index;
+ ctx.font='900 25px monospace';
+ if(ix&&ix.price!=null){ctx.fillStyle=stkColor(ix.change);
+  ctx.fillText('加權 '+stkFmt(ix.price,2)+' '+(ix.change>0?'▲':'▼')+stkFmt(Math.abs(ix.changePct),2)+'%',x+w/2,y-12)}
+ else{ctx.fillStyle='#ffb84d';ctx.fillText('加權指數・成交量前10・查股價',x+w/2,y-12)}
+ // 大玻璃窗：暖黃燈光＋看盤人影＋窗框
+ [0,1,2].forEach(i=>{const wx=x+42+i*((w-84)/3),ww=(w-84)/3-18;
+  const wg=ctx.createLinearGradient(wx,y+14,wx,y+210);
+  wg.addColorStop(0,'#ffe2a8');wg.addColorStop(.55,'#d8a860');wg.addColorStop(1,'#8a5a28');
+  ctx.fillStyle=wg;ctx.fillRect(wx,y+14,ww,196);
+  ctx.fillStyle='rgba(255,255,255,.30)';
+  ctx.beginPath();ctx.moveTo(wx+14,y+210);ctx.lineTo(wx+ww*0.5,y+14);
+  ctx.lineTo(wx+ww*0.74,y+14);ctx.lineTo(wx+ww*0.38,y+210);ctx.closePath();ctx.fill();
+  // 窗內看盤客人剪影＋小螢幕
+  ctx.fillStyle='rgba(58,32,16,.6)';
+  ctx.beginPath();ctx.arc(wx+ww*0.34,y+132,21,0,7);ctx.fill();
+  ctx.beginPath();ctx.ellipse(wx+ww*0.34,y+180,36,30,0,0,7);ctx.fill();
+  pxR(ctx,wx+ww*0.58,y+96,ww*0.34,52,'#10240f');
+  ctx.fillStyle=i%2?'#ff4d4d':'#37e08a';ctx.font='900 19px monospace';
+  ctx.fillText(i%2?'▲ 2.06%':'2330',wx+ww*0.75,y+130);
+  ctx.strokeStyle='#5a3a1a';ctx.lineWidth=6;ctx.strokeRect(wx,y+14,ww,196);
+  pxR(ctx,wx+ww/2-3,y+14,6,196,'#5a3a1a');pxR(ctx,wx,y+106,ww,6,'#5a3a1a')});
+ // 條紋雨棚＋右門金光
+ for(let i=0;i<12;i++)pxR(ctx,x+30+i*((w-60)/12),y+222,(w-60)/12,26,i%2?'#17663a':'#f2e2c8');
+ pxR(ctx,x+30,y+246,w-60,7,'#ffb84d');
+ const dg=ctx.createRadialGradient(x+w-8,y+300,8,x+w-8,y+300,150);
+ dg.addColorStop(0,'rgba(255,196,90,.65)');dg.addColorStop(1,'rgba(255,196,90,0)');
+ ctx.fillStyle=dg;ctx.beginPath();ctx.arc(x+w-8,y+300,150,0,7);ctx.fill();
+ pxR(ctx,x+w-18,y+252,34,108,'#ffe9b8');ctx.strokeStyle='#8a6a3a';ctx.lineWidth=5;
+ ctx.strokeRect(x+w-18,y+252,34,108);
+ ctx.fillStyle='#ffe27a';ctx.font='900 25px sans-serif';
+ ctx.save();ctx.translate(x+w+44,y+306);ctx.rotate(Math.PI/2);
+ ctx.fillText('🚪 從右邊門進',0,0);ctx.restore();
+ drawSprite(ctx,'plant',x+52,y+h+6,104,false);drawSprite(ctx,'plant',x+w-52,y+h+6,104,true);
+ pxR(ctx,x+70,y+h-6,w-140,20,'#17663a');pxR(ctx,x+70,y+h-6,w-140,5,'#ffb84d');
+ if(!inside){ctx.fillStyle='#ffe9b8';ctx.font='900 25px sans-serif';
+  ctx.shadowColor='#000';ctx.shadowBlur=8;
+  ctx.fillText('70年代證券行・營業員在裡面',x+w/2,y+302);ctx.shadowBlur=0}
  ctx.restore();
 }
 let stockPanelTimer=null,stockSel=null;
@@ -1856,18 +1947,18 @@ function drawScene(ctx,vw,vh,time){
  ctx.shadowBlur=0;
  // 木牆板條 + 紅燈籠 + 吊燈（像素塊）
  for(let wx=40;wx<W;wx+=120)pxR(ctx,wx,8,6,234,'rgba(0,0,0,.28)');
- [240,680,1420,1860].forEach((lx,i)=>{
+ [300,900,1700,2300].forEach((lx,i)=>{
   pxR(ctx,lx-3,18,6,44,'#c99a5b');
   pxR(ctx,lx-30,62,60,52,i%2?'#d92c1a':'#c0272d');
   pxR(ctx,lx-20,56,40,8,'#ffd76a');pxR(ctx,lx-20,112,40,8,'#ffd76a');
   pxR(ctx,lx-3,120,6,30,'#ffd76a');});
- [520,1050,1580].forEach(lx=>{
+ [650,1300,1950].forEach(lx=>{
   pxR(ctx,lx-4,0,8,52,'#c99a5b');
   for(let i=-3;i<=3;i++){pxR(ctx,lx+i*26-7,58+Math.abs(i)*7,14,20,'#ffe27a');
    pxR(ctx,lx+i*26-3,78+Math.abs(i)*7,6,18,'rgba(255,226,122,.75)');}});
- [200,720,1380,1900].forEach(lx=>drawSprite(ctx,'lantern',lx,238,86,false));
+ [260,900,1700,2340].forEach(lx=>drawSprite(ctx,'lantern',lx,238,86,false));
  // 區域名牌
- const zones=[[700,'♟ 棋類區（休閒桌不算錢）'],[1480,'🀄 麻將區'],[1880,'🃏 撲克區'],[2270,'🃏 撲克區'],[2660,'🎰 拉霸・小瑪莉區'],[3060,'🚪 入口']];
+ const zones=[[770,'♟ 棋類區（休閒桌不算錢）'],[1770,'🀄 麻將區'],[2270,'🃏 撲克區'],[2770,'🃏 撲克區'],[3270,'🎰 拉霸・小瑪莉區'],[3750,'🚪 入口']];
  ctx.font='900 34px sans-serif';
  zones.forEach(z=>{ctx.fillStyle='rgba(0,0,0,.45)';roundRect(ctx,W/2-300,z[0]-42,600,56,16);ctx.fill();
   ctx.fillStyle='#ffd76a';ctx.fillText(z[1],W/2,z[0]-3)});
@@ -1883,7 +1974,7 @@ function drawScene(ctx,vw,vh,time){
   for(let i=0;i<6;i++){ctx.beginPath();
    ctx.ellipse(s.x+16+Math.cos(i*1.1)*14,s.y-32+Math.sin(i*1.1)*9,11,22,i*1.1,0,7);ctx.fill();}});
  // 吊燈光暈
- [[520,720],[1580,720],[1050,1480],[520,2270],[1580,2270],[1050,3050]].forEach(p=>{
+ [[650,900],[1950,900],[1300,1770],[650,2770],[1950,2770],[1300,3750]].forEach(p=>{
   const lg=ctx.createRadialGradient(p[0],p[1],10,p[0],p[1],330);
   lg.addColorStop(0,'rgba(255,226,122,.20)');lg.addColorStop(1,'rgba(255,226,122,0)');
   ctx.fillStyle=lg;ctx.beginPath();ctx.arc(p[0],p[1],330,0,7);ctx.fill();
@@ -1902,13 +1993,13 @@ function drawScene(ctx,vw,vh,time){
    pxR(ctx,pxx-15,py-100,30,34,'#ffd76a');pxR(ctx,pxx-9,py-94,18,22,'#fff3c4');});
  }
  // 入口紅絨繩欄+金柱
- [[560,H-96],[820,H-96],[1280,H-96],[1540,H-96]].forEach((rp,i,arr)=>{
+ [[700,H-96],[1020,H-96],[1580,H-96],[1900,H-96]].forEach((rp,i,arr)=>{
   pxR(ctx,rp[0]-6,rp[1]-64,12,64,'#c99a5b');pxR(ctx,rp[0]-11,rp[1]-76,22,16,'#ffd76a');
   pxR(ctx,rp[0]-20,rp[1]-6,40,10,'#8a5a28');
   if(i%2===0){ctx.strokeStyle='#c0272d';ctx.lineWidth=9;ctx.beginPath();
    ctx.moveTo(rp[0],rp[1]-58);
    ctx.quadraticCurveTo((rp[0]+arr[i+1][0])/2,rp[1]-16,arr[i+1][0],arr[i+1][1]-58);ctx.stroke();}});
- drawSprite(ctx,'rope',640,H-28,190,false);drawSprite(ctx,'rope',1460,H-28,190,true);
+ drawSprite(ctx,'rope',800,H-28,190,false);drawSprite(ctx,'rope',1800,H-28,190,true);
  // 地毯金色閃點
  ctx.fillStyle='rgba(255,226,122,.5)';
  for(let i=0;i<70;i++){const sx2=(i*197)%W,sy2=300+(i*311)%(H-380);
@@ -1923,7 +2014,7 @@ function drawScene(ctx,vw,vh,time){
    drawPerson(ctx,n.x,n.y,0.92,n.color,n.phase,n.walk&&n.moving,n.face||1,false,n.seated,n);
   }}));
  // 賭城貓（照預覽圖小貓裝飾）
- [[705,1520],[1395,2320],[705,2700]].forEach(c=>{ents.push({y:c[1],fn:()=>{spriteShadow(ctx,c[0],c[1],70);drawSprite(ctx,'cat',c[0],c[1],78,false)}})});
+ [[865,1770],[1735,2770],[865,3270]].forEach(c=>{ents.push({y:c[1],fn:()=>{spriteShadow(ctx,c[0],c[1],70);drawSprite(ctx,'cat',c[0],c[1],78,false)}})});
  // 客人對話泡泡（部分客人頭上圖示）
  npcs.forEach((n,i)=>{if(i%4!==0)return;
   ents.push({y:n.y+2,fn:()=>{
@@ -2014,7 +2105,7 @@ function step(dt,time){
   if(n.wait>0){n.wait-=dt;n.moving=false;n.phase+=dt*2;return}
   const dx=n.tx-n.x,dy=n.ty-n.y,d=Math.hypot(dx,dy);
   if(d<24){n.moving=false;
-   if(n.goSit){n.goSit=false;n.seated=true;n.sitT=7+Math.random()*11;n.face=n.tx<1050?1:-1;n.dir=n.dirTarget=n.face>0?0:4;
+   if(n.goSit){n.goSit=false;n.seated=true;n.sitT=7+Math.random()*11;n.face=n.tx<1300?1:-1;n.dir=n.dirTarget=n.face>0?0:4;
     n.bubble=['🀄','♠️','+2','🃏','🍒','🎰','⭐','💰'][Math.floor(Math.random()*8)];return}
    if(Math.random()<0.72){const t=TABLES[Math.floor(Math.random()*TABLES.length)];
     n.tx=t.x+(Math.random()<0.5?-t.w/2+46:t.w/2-30);n.ty=t.y-118+Math.random()*30;n.goSit=true}
@@ -2034,7 +2125,7 @@ function step(dt,time){
  const scale=effScale(vw);
  const viewW=vw/scale,viewH=vh/scale;
  // v2.9.20 相機/玩家/平移防呆：任一變 NaN 就回正，場景永遠看得到
- if(!isFinite(player.x)||!isFinite(player.y)){player.x=1050;player.y=2780;player.vx=0;player.vy=0;player.dest=null;player.path=null}
+ if(!isFinite(player.x)||!isFinite(player.y)){player.x=1300;player.y=3720;player.vx=0;player.vy=0;player.dest=null;player.path=null}
  if(!isFinite(panOff.x)||!isFinite(panOff.y))panOff={x:0,y:0};
  if(!isFinite(cam.x)||!isFinite(cam.y)){cam.x=player.x-viewW/2;cam.y=player.y-viewH/2}
  cam.x+=((player.x+player.vx*0.16-viewW/2+panOff.x)-cam.x)*Math.min(1,dt*8);
@@ -2061,30 +2152,34 @@ function drawCrispOverlay(ctx,vw,vh,time,scale){
   if(t.kind==='stock'&&!inStock(player.x,player.y))return;
   const sx=(t.x-cam.x)*scale,sy=(t.y-t.h/2-196-cam.y)*scale;
   if(sx<-180||sx>vw+180||sy<-90||sy>vh+90)return;
-  const w=Math.max(104,196*scale),h=Math.max(38,48*scale);
+  const mob=vw<=640,showSub=!mob&&scale>0.45; // v2.9.21 手機標籤單行小字、不重疊
+  const fs=mob?13:Math.max(16,Math.min(26,30*scale));
+  ctx.font='900 '+fs+'px sans-serif';
+  const lab=t.icon+' '+t.name;
+  const w=Math.min(mob?150:260,ctx.measureText(lab).width+18),h=showSub?46:(mob?24:32);
   const pulse=nearTable===t?1+Math.sin(time*6)*0.035:1;
   ctx.save();ctx.translate(sx,sy);ctx.scale(pulse,pulse);
-  ctx.fillStyle=nearTable===t?'#ffd76a':'rgba(46,29,14,.94)';
-  roundRect(ctx,-w/2,-h/2,w,h,12);ctx.fill();
-  ctx.strokeStyle='#ffd76a';ctx.lineWidth=3;roundRect(ctx,-w/2,-h/2,w,h,12);ctx.stroke();
+  ctx.fillStyle=nearTable===t?'#ffd76a':'rgba(46,29,14,.88)';
+  roundRect(ctx,-w/2,-h/2,w,h,9);ctx.fill();
+  ctx.strokeStyle='#ffd76a';ctx.lineWidth=2;roundRect(ctx,-w/2,-h/2,w,h,9);ctx.stroke();
   ctx.fillStyle=nearTable===t?'#4a2a08':'#ffe9b8';
-  ctx.font='900 '+Math.max(19,30*scale)+'px sans-serif';
-  ctx.fillText(t.icon+' '+t.name,0,-2);
-  ctx.font='700 '+Math.max(12,17*scale)+'px sans-serif';
-  ctx.fillStyle=nearTable===t?'#7a4a12':'#d8c39a';
-  ctx.fillText(t.sub,0,h/2-8);
+  ctx.font='900 '+fs+'px sans-serif';
+  ctx.fillText(lab,0,showSub?-3:fs*0.36);
+  if(showSub){ctx.font='700 13px sans-serif';
+   ctx.fillStyle=nearTable===t?'#7a4a12':'#d8c39a';
+   ctx.fillText(t.sub,0,h/2-7)}
   ctx.restore();
  });
  Object.values(remotePlayers).forEach(rp=>{
   const rx=(rp.dx-cam.x)*scale,ry=(rp.dy-256-cam.y)*scale;
   if(rx<-160||rx>vw+160||ry<-80||ry>vh+80)return;
-  ctx.font='900 17px sans-serif';
+  ctx.font='900 '+(vw<=640?12:17)+'px sans-serif';
   const lab='👤 '+rp.name+(rp.at?'・🪑'+rp.at:''),tw2=ctx.measureText(lab).width+26;
   ctx.fillStyle='rgba(20,40,90,.72)';roundRect(ctx,rx-tw2/2,ry-17,tw2,34,10);ctx.fill();
   ctx.strokeStyle='#7be0a3';ctx.lineWidth=2;roundRect(ctx,rx-tw2/2,ry-17,tw2,34,10);ctx.stroke();
   ctx.fillStyle='#d6ffe6';ctx.fillText(lab,rx,ry+6);});
  const px=(player.x-cam.x)*scale,py=(player.y-256-cam.y)*scale;
- ctx.font='900 17px sans-serif';
+ ctx.font='900 '+(vw<=640?12:17)+'px sans-serif';
  const label='👤 '+curName,tw=ctx.measureText(label).width+26;
  ctx.fillStyle='rgba(0,0,0,.58)';roundRect(ctx,px-tw/2,py-17,tw,34,10);ctx.fill();
  ctx.fillStyle='#ffe27a';ctx.fillText(label,px,py+6);
@@ -2210,15 +2305,15 @@ function updateOnlinePanel(){
  const sig=(onlineExpanded?'x':'o')+'|'+list.map(p=>p.name+':'+p.skin+':'+p.at+':'+(p.me?1:0)+':'+(p.balance==null?'':p.balance)).join('|');
  if(sig===updateOnlinePanel._sig)return;updateOnlinePanel._sig=sig;
  el.classList.toggle('expanded',onlineExpanded);
- const head='<button class="onHead" id="onlineToggle">🟢 在線真人 '+list.length+(onlineExpanded?' ▾ 收合':' ▸ 展開')+'</button>';
- const rows=onlineExpanded?list:list.slice(0,9);
+ const head='<button class="onHead" id="onlineToggle">🟢 '+(onlineExpanded?'在線真人 '+list.length+' ▾ 收合':'在線 '+list.length+' ▸')+'</button>'; // v2.9.21 預設收合小條
+ const rows=onlineExpanded?list:[]; // v2.9.21 收合時不顯示名單、不擋畫面
  el.innerHTML=head+rows.map(p=>
   '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=305" alt="">'
   +'<span class="onInfo"><span class="onName'+(p.me?' onMe':'')+'">'+escHtml(p.name)+(p.me?'（你）':'')+'</span>'
   +(p.at?'<span class="onAt">🪑 '+escHtml(p.at)+'</span>':'<span class="onAt">賭城大廳</span>')
   +(onlineExpanded&&p.balance!=null?'<span class="onBal">'+fmt(p.balance)+'</span>':'')
   +'</span></div>').join('')
-  +(!onlineExpanded&&list.length>9?'<div class="onRow"><span class="onAt">…還有 '+(list.length-9)+' 人，點上面展開</span></div>':'');
+  '';
  const tg=$('onlineToggle');
  if(tg)tg.onclick=()=>{onlineExpanded=!onlineExpanded;updateOnlinePanel._sig='';updateOnlinePanel()}}
 /* v2.9.12 雲端真人存在感：位置/朝向/走路/金額進心跳，角色出現在賭城場景平滑走動 */
