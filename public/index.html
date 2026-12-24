@@ -1479,9 +1479,9 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  width:auto;max-width:640px;margin-left:auto;display:flex;align-items:center;gap:10px;box-sizing:border-box;
  background:linear-gradient(180deg,#7a1f2b,#4a0f1c);border:3px solid #ffd76a;border-radius:16px;
  padding:14px 16px;color:#fff;box-shadow:0 16px 44px rgba(0,0,0,.65);
- transition:transform .35s cubic-bezier(.2,1.4,.4,1);pointer-events:none} /* v2.9.15 各桌最上層、不擋操作，只有✕可按 */
+ transition:transform .35s cubic-bezier(.2,1.4,.4,1);pointer-events:none} /* v2.9.16 各桌最上層、不擋操作，只有✕可按 */
 #broadcastBanner.on{transform:translateY(0);animation:bcLed .7s linear infinite}
-@keyframes bcLed{ /* v2.9.15 廣播框彩色LED繞框閃爍（像排行榜招牌） */
+@keyframes bcLed{ /* v2.9.16 廣播框彩色LED繞框閃爍（像排行榜招牌） */
  0%{border-color:#ff2e88;box-shadow:0 0 0 3px #ffd76a,0 0 18px 4px #ff2e88,0 16px 44px rgba(0,0,0,.65)}
  25%{border-color:#37e08a;box-shadow:0 0 0 3px #ff2e88,0 0 18px 4px #37e08a,0 16px 44px rgba(0,0,0,.65)}
  50%{border-color:#38b6ff;box-shadow:0 0 0 3px #37e08a,0 0 18px 4px #38b6ff,0 16px 44px rgba(0,0,0,.65)}
@@ -1905,6 +1905,44 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 .bdFigure{max-width:100%}
 .bdFigure .bdFull{display:block;margin:0 auto;max-width:120px;max-height:178px}
 @media(max-width:640px){.bdFigure .bdFull{max-width:88px;max-height:142px}}
+
+/* ===== v2.9.16 電腦橫向滿版不切：小瑪莉左右分欄整台一屏，其他桌同套依高度縮 ===== */
+@media(orientation:landscape) and (min-width:700px){
+ #mariScreen{padding:58px 10px 8px!important;display:flex;flex-direction:column;align-items:center}
+ #mariScreen.hidden{display:none!important}
+ .mariTitle{font-size:24px!important;margin:0 0 4px!important;flex:0 0 auto}
+ .mariCab{flex:1 1 auto;min-height:0;width:min(97vw,calc((100dvh - 104px)*1.42),1240px)!important;max-width:97vw!important;
+  height:calc(100dvh - 104px);margin:0 auto!important;padding:10px!important;box-sizing:border-box;
+  display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:auto minmax(0,1fr) auto auto;
+  grid-template-areas:"led led" "grid bets" "grid row" "grid pay";column-gap:12px}
+ .mariLed{grid-area:led;margin-bottom:8px!important}
+ .mariGrid{grid-area:grid;min-height:0;height:100%;grid-template-rows:repeat(7,minmax(0,1fr))}
+ .mariCell{aspect-ratio:auto!important;min-height:0;font-size:clamp(18px,4.2dvh,40px)!important}
+ .mariBets{grid-area:bets;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;margin-top:0!important}
+ .mariBetBtn{min-height:52px!important}
+ #mariScreen .row{grid-area:row;flex-direction:column;margin-top:8px!important}
+ #mariScreen .row .btn{width:100%}
+ .mariPay{grid-area:pay;margin-top:6px}
+ /* 其他桌橫向：標題/內距壓縮，內容依可用高度縮，不捲不切 */
+ #gameScreen,#mahjongScreen,#pokerScreen,#campaignScreen,#cupScreen{padding:58px 14px 6px!important}
+ #gameScreen h1,#mahjongScreen h1,#pokerScreen h1,#campaignScreen h1,#cupScreen h1{font-size:24px!important}
+ #boardWrap{width:min(56vw,720px,calc(max(220px,100dvh - 235px)*var(--ar,1)))!important}
+ #pkTable{max-height:calc(100dvh - 150px);overflow:hidden}
+ .pkHand{min-height:0!important}.pcard.phand{width:min(78px,11dvh)!important;height:auto!important;aspect-ratio:78/110}
+ #mjTable{max-height:calc(100dvh - 145px);overflow:hidden}
+ .mjTile.big{width:min(52px,6.2dvh)!important;height:min(72px,8.6dvh)!important}
+ #slotScreen{padding-top:58px!important}
+ .slotCab{height:calc(100dvh - 66px);max-height:calc(100dvh - 66px);width:min(94vw,900px)}
+}
+@media(orientation:landscape) and (min-width:700px) and (max-height:560px){
+ /* 手機橫向矮螢幕：押注欄縮窄、標題藏起，整台仍一屏 */
+ #mariScreen{padding-top:52px!important}.mariTitle{display:none}
+ .mariCab{width:min(98vw,calc((100dvh - 62px)*1.85),980px)!important;height:calc(100dvh - 62px);
+  grid-template-columns:minmax(0,1fr) 238px;padding:7px!important}
+ .mariBetBtn{min-height:40px!important;font-size:13px!important}
+ #mariScreen .row .btn{min-height:42px!important;font-size:16px!important}
+ .mariLed b{font-size:16px!important}.mariPay{display:none}
+}
 </style>
 </head><body>
 
@@ -2093,12 +2131,12 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.15</div>
-<script src="qrcode.min.js?v=305"></script>
-<script src="games.js?v=305"></script>
-<script src="app.js?v=305"></script>
-<script src="mahjong.js?v=305"></script>
-<script src="poker.js?v=305"></script>
-<script src="hls.min.js?v=305"></script>
-<script src="casino.js?v=305"></script>
+<div id="version">v2.9.16</div>
+<script src="qrcode.min.js?v=306"></script>
+<script src="games.js?v=306"></script>
+<script src="app.js?v=306"></script>
+<script src="mahjong.js?v=306"></script>
+<script src="poker.js?v=306"></script>
+<script src="hls.min.js?v=306"></script>
+<script src="casino.js?v=306"></script>
 </body></html>
