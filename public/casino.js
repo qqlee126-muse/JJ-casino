@@ -285,7 +285,7 @@ window.__maybeCompensate278=maybeCompensate278;
 if(nameConfirmed)maybeCompensate278(1500);
 
 /* ---------- 賭城場景 ---------- */
-const W=2100,H=3740; // v2.8.3 入口下方加辦公室，場地加高 // v2.3.6 路留大：場地放大、桌距拉開
+const W=2100,H=4120; // v2.9.17 下方加傳送門區 // v2.8.3 入口下方加辦公室，場地加高 // v2.3.6 路留大：場地放大、桌距拉開
 // type: chess(休閒,不算錢) train(練功段位,不算錢) cup(盃賽算錢) money(麻將/撲克算錢) texas(買入) slot counter
 const TABLES=[
  // 櫃檯區（最上面）
@@ -324,7 +324,13 @@ const officeCctv={id:'office-cctv',name:'監視器電腦',sub:'🖥️ 6個鏡�
 const officeMgr={id:'office-mgr',name:'主管',sub:'🧑‍💼 問哪台機台賠最多',icon:'🧑‍💼',x:1900,y:3505,w:220,h:90,kind:'manager',color:'#26324a'};
 function inOffice(px,py){return px>OFFICE.x&&px<OFFICE.x+OFFICE.w&&py>OFFICE.y&&py<OFFICE.y+OFFICE.h}
 const statue={id:'statue',name:'機器貓雕像',sub:'📷 點我開 QR 連線',icon:'🗿',x:1270,y:3570,w:230,h:150,kind:'statue',color:'#5a7a8a'};
-const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue]);
+/* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
+const PORTALS=[
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'https://leejjtw.itch.io/stickman-brawl'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'https://leejjtw.itch.io/sengoku-legend'},
+ {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
+];
+const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue],PORTALS);
 const TRAIN_GAMES=[['xiangqi','明棋'],['banqi','暗棋'],['gomoku','五子棋'],['chess','西洋棋'],['go','圍棋'],['reversi','黑白棋']];
 let trainSel='xiangqi';
 /* 換角色清單（資料驅動）：使用者給圖後加一筆 {id,name,sprite,ready:true} 即可。
@@ -1401,6 +1407,27 @@ window.__machinePayoutReport=machinePayoutReport;
 
 
 /* v2.8.3 機器貓雕像（原創銀灰機器貓石雕）：點了開 QR 連線 */
+function drawPortal(ctx,t,time){ // v2.9.17 傳送門：旋渦光門＋招牌
+ const x=t.x,y=t.y;
+ ctx.save();
+ ctx.fillStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.ellipse(x,y+86,150,26,0,0,7);ctx.fill();
+ // 門柱
+ pxR(ctx,x-138,y-170,26,256,'#2a2a3a');pxR(ctx,x+112,y-170,26,256,'#2a2a3a');
+ pxR(ctx,x-150,y-196,300,34,t.color);
+ ctx.fillStyle='#ffe9b8';ctx.font='900 25px sans-serif';ctx.textAlign='center';
+ ctx.fillText(t.icon+' '+t.name,x,y-172);
+ // 旋渦
+ const g=ctx.createRadialGradient(x,y-40,10,x,y-40,120);
+ g.addColorStop(0,'#ffffff');g.addColorStop(.35,t.color);g.addColorStop(1,'rgba(10,10,30,.9)');
+ ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(x,y-40,104,128,0,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(255,233,184,.85)';ctx.lineWidth=4;
+ for(let i=0;i<3;i++){ctx.beginPath();
+  ctx.ellipse(x,y-40,30+i*30,40+i*38,time*1.6+i,time*1.6+i+4.2);ctx.stroke()}
+ if(!t.url){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(x-104,y-70,208,52);
+  ctx.fillStyle='#ffd76a';ctx.font='900 26px sans-serif';ctx.fillText('即將開放',x,y-36)}
+ if(nearTable===t){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(x-158,y-204,316,300)}
+ ctx.restore();
+}
 function drawStatue(ctx,t,time){
  const x=t.x,y=t.y;
  spriteShadow(ctx,x,y+86,260);
@@ -1582,7 +1609,7 @@ function drawScene(ctx,vw,vh,time){
  const ents=[];
  ents.push({y:OFFICE.y-20,fn:()=>drawOffice(ctx,time)});
  ALL.forEach(t=>{if(t.kind==='cctv'||t.kind==='manager')return;
-  ents.push({y:t.y,fn:()=>t.kind==='slot'?drawSlotMachine(ctx,t,time):t.kind==='wardrobe'?drawWardrobe(ctx,t,time):t.kind==='arena'?drawArenaDoor(ctx,t,time):t.kind==='board'?drawBoardSign(ctx,t,time):t.kind==='jukebox'?drawJukebox(ctx,t,time):t.kind==='statue'?drawStatue(ctx,t,time):drawTable(ctx,t,time)})});
+  ents.push({y:t.y,fn:()=>t.kind==='slot'?drawSlotMachine(ctx,t,time):t.kind==='wardrobe'?drawWardrobe(ctx,t,time):t.kind==='arena'?drawArenaDoor(ctx,t,time):t.kind==='board'?drawBoardSign(ctx,t,time):t.kind==='jukebox'?drawJukebox(ctx,t,time):t.kind==='statue'?drawStatue(ctx,t,time):t.kind==='portal'?drawPortal(ctx,t,time):drawTable(ctx,t,time)})});
  npcs.forEach(n=>ents.push({y:n.y,fn:()=>{
    drawPerson(ctx,n.x,n.y,0.92,n.color,n.phase,n.walk&&n.moving,n.face||1,false,n.seated,n);
   }}));
@@ -2319,6 +2346,9 @@ function renderPrompt(){
  }else if(t.kind==='manager'){
   h+='<div class="promptNote">主管會告訴你哪一台機台賠最多錢、建議怎麼調整倍率</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🧑‍💼 跟主管講話</button>';
+ }else if(t.kind==='portal'){
+  h+='<div class="promptNote">'+(t.url?'走進傳送門去玩'+t.name+'（新分頁開啟）<br>回賭城錢包不變，贏錢帶回之後再接':'突擊還沒有公開網頁版，先把門做好<br>即將開放，敬請期待')+'</div>'
+   +'<button class="btn primary sitBtn" id="sitBtn">'+(t.url?'🌀 進傳送門玩'+t.name:'🔫 即將開放')+'</button>';
  }else if(t.kind==='wardrobe'){
   h+='<div class="promptNote">目前角色：'+curSkin().name+'・新角色＋怪物都可換</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">👕 換角色</button>';
@@ -2423,7 +2453,8 @@ const AI_ACCOUNTS=(()=>{ // 150位：跟真人完全同規則——起始金額�
  const r=lbRng('jj-casino-ai-v1');
  return AI_NAMES.map((name,i)=>({name,skin:skins[Math.floor(r()*skins.length)],base:50000,ai:true,seedName:AI_SEED_NAMES[i],seed:lbHash('ai-'+AI_SEED_NAMES[i])()}));
 })();
-const LB_BUCKET=30; // v2.6.2 每30秒一輪，App開著就一直有人上桌輸贏（公平模擬、每日上限500局）
+const LB_BUCKET=30; // v2.9.17 每30秒一輪，AI賭局無上限、全天候一直玩（公平模擬）
+const AI_UNLIMITED_FROM=Math.floor(Date.UTC(2026,11,24,5,40,0)/1000/LB_BUCKET); // 無上限開跑時間點，之前照舊金額不跳
 function aiFairDelta(r,game,stake){ // 照各桌真實規則/賠率算輸贏，跟真人玩同一套，不作弊、不加勝率
  const name=game[1];
  if(name==='拉霸機'){ // 真實轉輪權重＋賠率表（對子1倍、三7=250倍…）
@@ -2450,7 +2481,7 @@ function aiFairDelta(r,game,stake){ // 照各桌真實規則/賠率算輸贏，�
  // 輸家依剩牌/分數賠（平均2/3倍注），整桌零和，跟真人結算同一套
  return r()<0.25?stake*2:-Math.round(stake*(0.2+r()*0.94)/10)*10;
 }
-function aiDayPlan(acc,day){ // v2.8.3 每位AI每天240~500局（上限500），其中至少100局拉霸
+function aiDayPlan(acc,day){ // 基礎場次照舊（金額連貫），無上限加開場次在 aiExtraPlan
  const r=lbRng('ai-day-v283-'+(acc.seedName||acc.name)+'-'+day);
  const count=Math.min(500,240+Math.floor(261*Math.pow(r(),1.15)));
  const perDay=86400/LB_BUCKET,buckets=new Set();
@@ -2462,8 +2493,15 @@ function aiDayPlan(acc,day){ // v2.8.3 每位AI每天240~500局（上限500）�
  const slotSet=new Set(idx.slice(0,slotCount));
  return arr.map((off,i)=>({b:day*perDay+off,slot:slotSet.has(i)}));
 }
+function aiExtraPlan(acc,day){ // v2.9.17 無上限：加開場次數量無硬上限（指數分布，平均約750局/天，偶爾更多），可同30秒多局
+ const r=lbRng('ai-unlimited-v2917-'+(acc.seedName||acc.name)+'-'+day);
+ const count=300+Math.floor(-Math.log(1-r())*450);
+ const perDay=86400/LB_BUCKET,arr=[];
+ for(let i=0;i<count;i++)arr.push({b:day*perDay+Math.floor(r()*perDay),slot:r()<0.42,salt:i+1});
+ return arr;
+}
 let _aiSimCache=null;
-function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動態（公平模擬，每天上限500局）
+function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動態（公平模擬，AI賭局無上限）
  const endB=Math.floor(ts/1000/LB_BUCKET);
  if(_aiSimCache&&_aiSimCache.endB===endB&&_aiSimCache.we===!!wantEvents&&Date.now()-_aiSimCache.t<12000){
   try{return structuredClone(_aiSimCache.v)}catch(e){return JSON.parse(JSON.stringify(_aiSimCache.v))}}
@@ -2476,9 +2514,13 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
   let bal=acc.base; // 起點跟真人一樣$50,000，沒有偷偷回血、沒有勝率調整
   const games={},recent=[],todayGames={},weekGames={},monthGames={};let todayN=0,weekN=0,monthN=0; // v2.5.8 明細帳本：每遊戲局數/勝敗/淨輸贏
   for(let day=startDay;day<=endDay;day++){
-   for(const plan of aiDayPlan(acc,day)){const b=plan.b; // 今天隨機排好的局（上限500局）
+   const _plans=aiDayPlan(acc,day);
+   if((day+1)*(86400/LB_BUCKET)>AI_UNLIMITED_FROM) // 無上限加開（開跑前不補算，金額不跳）
+    for(const ep of aiExtraPlan(acc,day))if(ep.b>=AI_UNLIMITED_FROM)_plans.push(ep);
+   _plans.sort((x,y)=>x.b-y.b||(x.salt||0)-(y.salt||0));
+   for(const plan of _plans){const b=plan.b;
     if(b<startB||b>endB)continue;
-    let _a=(acc.seed^Math.imul(b,2654435761))|0; // 快速種子：同一時間兩台裝置結果一樣
+    let _a=(acc.seed^Math.imul(b,2654435761)^Math.imul(plan.salt||0,97531))|0; // 快速種子：同一時間兩台裝置結果一樣，同桶多局不重複
     const r=()=>{_a=_a+0x6D2B79F5|0;let t=Math.imul(_a^_a>>>15,1|_a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296};
     const off=Math.floor(r()*LB_BUCKET);
     if(b===endB&&off>(ts/1000-b*LB_BUCKET))continue; // 這局還沒打完
@@ -2907,7 +2949,7 @@ function renderLeaderboard(el){
   +'🥇$50,000 🥈$30,000 🥉$10,000・🐢最後一名安慰獎 $88,888<br>'
   +(win.resetWeek?winRows:'<b>上週得獎：</b>'+winRows)+'</div>'
   +'<div class="boardFeed"><b>🔥 賭城動態</b>'+feed+'</div>'
-  +'<div class="promptNote">AI 跟你同規則：起始同樣 $50,000、每天隨機上桌最多500局（至少100局拉霸）、同下注檔位、同賠率同結算，不作弊、不加勝率；真人金額照錢包即時排名</div>'
+  +'<div class="promptNote">AI 跟你同規則：起始同樣 $50,000、全天候一直玩、賭局無上限、同下注檔位、同賠率同結算，不作弊、不加勝率；真人金額照錢包即時排名</div>'
   +'<div class="boardWeek"><b>☁️ 雲端排行榜同步</b> '+(cloudBase()?(cloudOnline?'🟢 已連線':'🟡 連線中/離線（照本機玩，連上自動補傳）'):'未設定（只看本機）')+'<br>'
   +'<input id="cloudUrlIn" placeholder="貼上雲端網址 https://…onrender.com" value="'+escHtml(cloudBase())+'" style="width:100%;min-height:48px;font-size:16px;border-radius:12px;margin:8px 0">'
   +'<button class="btn primary sitBtn" id="cloudUrlSave">儲存雲端網址並同步</button></div>'
@@ -3036,6 +3078,11 @@ function sitDown(t){
   const b=$('modeOnline');if(b)b.click();return}
  if(t.kind==='cctv'){openOfficeCctv();return}
  if(t.kind==='manager'){openManager();return}
+ if(t.kind==='portal'){
+  if(t.url){try{window.open(t.url,'_blank')}catch(e){location.href=t.url}
+   toast('<div class="settleLabel">🌀 傳送門</div><div class="settleFormula">去玩'+t.name+'了，回賭城錢包不變</div>',3600)}
+  else toast('<div class="settleLabel">🔫 JJ雙人突擊</div><div class="settleFormula">即將開放，先把門做好，敬請期待</div>',3600);
+  return}
  lastTableId=t.id;
  if(typeof beep==='function')beep(760,.07);
  if(t.kind==='slot'){openSlot();return}
