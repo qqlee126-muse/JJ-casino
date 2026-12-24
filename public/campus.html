@@ -719,6 +719,25 @@ function inscription(text,x,z,y,w,h,vertical=false,turn=0,color='#392819'){
  let o=mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:m,transparent:true,alphaTest:.35}));o.position.set(x,z,y);o.rotation.y=vertical?-pi/2:turn;if(vertical)o.rotateX(-Math.atan(.9/14/Math.SQRT2))
 }
 inscription('逢甲大學',8.326,8,72.77,1.36,9.1,true)
+// Gilded raised lettering: glyphs sampled from canvas and extruded as gold blocks.
+function goldInscription(text,x,z,y,w,h,turn,depth=.22){
+ const scale=100,cv=document.createElement('canvas');cv.width=Math.round(w*scale);cv.height=Math.round(h*scale)
+ const k=cv.getContext('2d');let fs=h*scale*.82;k.textAlign='center';k.textBaseline='middle'
+ const setFont=()=>k.font=`bold ${fs}px DFKai-SB,"Noto Serif TC",serif`;setFont()
+ const tw=k.measureText(text).width;if(tw>cv.width*.96){fs*=cv.width*.96/tw;setFont()}
+ k.fillStyle='#fff';k.fillText(text,cv.width/2,cv.height/2+fs*.03)
+ const img=k.getImageData(0,0,cv.width,cv.height).data,step=5,pts=[]
+ for(let py=step/2;py<cv.height;py+=step)for(let px=step/2;px<cv.width;px+=step)
+  if(img[(Math.floor(py)*cv.width+Math.floor(px))*4+3]>110)pts.push([px/cv.width-.5,.5-py/cv.height])
+ const cell=step/scale,geo=new T.BoxGeometry(cell*1.04,cell*1.04,depth)
+ const gold=new T.MeshStandardMaterial({color:0xd8b34a,metalness:.88,roughness:.27,emissive:0x2a1c00})
+ const o=new T.InstancedMesh(geo,gold,pts.length),m=new T.Matrix4(),q=new T.Quaternion().setFromEuler(new T.Euler(0,turn,0)),one=new T.Vector3(1,1,1)
+ pts.forEach(([u,v],i)=>{
+  const local=new T.Vector3(u*w,v*h,depth/2).applyQuaternion(q)
+  m.compose(new T.Vector3(x+local.x,z+local.y,y+local.z),q,one);o.setMatrixAt(i,m)
+ })
+ o.userData.house=owner;o.castShadow=o.receiveShadow=true;s.add(o);return o
+}
 inscription('人 言 大 樓',224,.69,39.68,7,.95)
 for(let i=0;i<3;i++)for(let j=0;j<2;j++)for(let sign of [-1,1]){
  let x=257+i*30+sign*13,y=-78+j*15.2
@@ -1120,8 +1139,8 @@ for(let j=0;j<16;j++){
  tile(.078,12.98,1.19,.44,.17,'ece8d9')
 }
 for(let j=0;j<4;j++){
- let a=(j-1.5)*.139
- inscription('行政大樓'[j],54+11.15*sn(a),11.97,102.1-11.15*cs(a),6.49,1.15,false,pi-a,'#523f24')
+ let a=(1.5-j)*.139
+ goldInscription('行政大樓'[j],54+11.15*sn(a),11.97,102.1-11.15*cs(a),6.49,1.15,pi-a,.14)
 }
 for(let j of [-1,1]){
  block(54+j*8.44,95.34,0,2.05,4.1,13.37,'e2dac6')
@@ -1137,7 +1156,7 @@ for(let j=-4;j<=4;j++){
  block(54+j*2.12,87.84,4.58,.12,.22,1.09,'686864')
  glassBox(54+j*1.51,95.87,.08,1.36,.39,3.77,'35464a')
 }
-inscription('行  政  大  樓',54,6.14,87.47,14,1.68,false,pi,'#b4963e')
+goldInscription('行  政  大  樓',54,6.14,87.47,14,1.68,pi,.26)
 owner='理學大樓'
 // Science Building south entrance
 for(let side of [-1,1]){
