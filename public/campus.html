@@ -2083,6 +2083,192 @@ try{
   const m=Math.hypot(dx2,dy2);if(m>1){dx2/=m;dy2/=m;}
   knob.style.transform='translate(calc(-50% + '+(dx2*34)+'px),calc(-50% + '+(dy2*34)+'px))';setKeys(dx2,dy2);}
 
+
+ // ===== 西門真實化（照使用者實際照片：碑、警衛室、旁邊白樓）=====
+ (function(){
+  // 隱藏舊碑與舊字（新碑包住舊基座線條）
+  s.traverse(o=>{if(o.isMesh&&Math.abs(o.position.x-9.41)<.01&&Math.abs(o.position.z-72.77)<.01)o.visible=false;
+   if(o.isMesh&&Math.abs(o.position.x-8.326)<.01&&Math.abs(o.position.z-72.77)<.01)o.visible=false;});
+  const stoneC=document.createElement('canvas');stoneC.width=stoneC.height=512;
+  const g=stoneC.getContext('2d');g.fillStyle='#c9a68c';g.fillRect(0,0,512,512);
+  for(let i=0;i<9000;i++){g.fillStyle='rgba('+(120+R2()*90|0)+','+(85+R2()*60|0)+','+(60+R2()*45|0)+','+(.05+R2()*.14)+')';g.fillRect(R2()*512,R2()*512,2.4,2.4);}
+  g.strokeStyle='rgba(105,78,60,.55)';g.lineWidth=2;
+  for(let y=0;y<=512;y+=64){g.beginPath();g.moveTo(0,y);g.lineTo(512,y);g.stroke();
+   for(let x=(y/64%2)*64;x<=512;x+=128){g.beginPath();g.moveTo(x,y);g.lineTo(x,y+64);g.stroke();}}
+  const stoneTex=new T.CanvasTexture(stoneC);stoneTex.wrapS=stoneTex.wrapT=T.RepeatWrapping;stoneTex.repeat.set(1.6,3);stoneTex.colorSpace=T.SRGBColorSpace;stoneTex.anisotropy=8;
+  const stone=new T.MeshStandardMaterial({map:stoneTex,roughness:.92});
+  const stoneDark=new T.MeshStandardMaterial({map:stoneTex,color:0xbfae9d,roughness:.95});
+  function quadGeo(pts){ // pts: 8 corners bottom4 top4 (x,y,z)
+   const f=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]],pos=[],uv=[],idx=[];
+   f.forEach((q,fi)=>{const b=pos.length/3;q.forEach(i=>{pos.push(...pts[i]);uv.push((i%2),Math.floor(i/4));});
+    idx.push(b,b+1,b+2,b,b+2,b+3);});
+   const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();return geo;}
+  const MX=9.41,MZ=72.77; // 碑心（地圖座標 x, y→three z）
+  // 高大錐形石碑：底寬5.6 深3.4，高19，頂寬1.5 深1.1，西面斜
+  const stele=new T.Mesh(quadGeo([
+   [MX-1.7,0,MZ-2.8],[MX+1.7,0,MZ-2.8],[MX+1.7,0,MZ+2.8],[MX-1.7,0,MZ+2.8],
+   [MX-.15,19,MZ-.75],[MX+.95,19,MZ-.75],[MX+.95,19,MZ+.75],[MX-.15,19,MZ+.75]]),stone);
+  stele.castShadow=stele.receiveShadow=true;s.add(stele);
+  // 左下斜坡基座（北側，照片左邊）：楔形石牆高5.2 向北斜降
+  const wedge=new T.Mesh(quadGeo([
+   [MX-1.7,0,MZ-9.6],[MX+1.7,0,MZ-9.6],[MX+1.7,0,MZ-2.2],[MX-1.7,0,MZ-2.2],
+   [MX-1.7,.25,MZ-9.6],[MX+1.7,.25,MZ-9.6],[MX+1.55,5.2,MZ-2.2],[MX-1.55,5.2,MZ-2.2]]),stoneDark);
+  wedge.castShadow=wedge.receiveShadow=true;s.add(wedge);
+  // 基座平台與花圃緣石
+  const plinth=new T.Mesh(new T.CylinderGeometry(1,1.06,.55,36),stoneDark);
+  plinth.scale.set(4.6,1,7.6);plinth.position.set(MX,.27,MZ-2.6);plinth.receiveShadow=true;s.add(plinth);
+  const soil=new T.Mesh(new T.CylinderGeometry(1,1,.18,36),new T.MeshStandardMaterial({color:0x4a5a34,roughness:1}));
+  soil.scale.set(4.25,1,7.25);soil.position.set(MX,.58,MZ-2.6);s.add(soil);
+  // 直書「逢甲大學」+ 小落款，貼西斜面
+  const tc=document.createElement('canvas');tc.width=256;tc.height=1024;const tg=tc.getContext('2d');
+  tg.clearRect(0,0,256,1024);tg.fillStyle='#3d2c1e';tg.textAlign='center';
+  tg.font='bold 168px "DFKai-SB","KaiTi",serif';
+  [...'逢甲大學'].forEach((ch,i)=>tg.fillText(ch,140,205+i*235));
+  tg.font='44px "DFKai-SB",serif';[...'張希哲題'].forEach((ch,i)=>tg.fillText(ch,42,560+i*62));
+  const ttex=new T.CanvasTexture(tc);ttex.colorSpace=T.SRGBColorSpace;ttex.anisotropy=8;
+  const letters=new T.Mesh(new T.PlaneGeometry(2.5,12.6),new T.MeshBasicMaterial({map:ttex,transparent:true,alphaTest:.3}));
+  const slope=Math.atan2(1.55,19); // 西面傾角
+  letters.position.set(MX-1.7+ (10.6/19)*1.55 -.06,10.6,MZ);
+  letters.rotation.y=-Math.PI/2;letters.rotateX(-slope);s.add(letters);
+  // 灌木環 + 小松（照片基座前）
+  const shrubM=new T.MeshStandardMaterial({color:0x3f6b2e,roughness:1,flatShading:true});
+  const shrubM2=new T.MeshStandardMaterial({color:0x557f36,roughness:1,flatShading:true});
+  for(let i=0;i<26;i++){const a=i/26*Math.PI*2;
+   const sh=new T.Mesh(new T.IcosahedronGeometry(.55+R2()*.4,1),i%2?shrubM:shrubM2);
+   sh.position.set(MX+Math.cos(a)*3.9,.95,MZ-2.6+Math.sin(a)*6.7);sh.scale.y=.72;sh.castShadow=true;s.add(sh);}
+  const pineTrunk=new T.Mesh(new T.CylinderGeometry(.09,.14,1.5,7),new T.MeshStandardMaterial({color:0x5a4632,roughness:1}));
+  pineTrunk.position.set(MX-2.6,1.2,MZ-4.6);pineTrunk.rotation.z=.18;s.add(pineTrunk);
+  for(let i=0;i<5;i++){const pad=new T.Mesh(new T.IcosahedronGeometry(.85-i*.1,1),shrubM);
+   pad.position.set(MX-2.75+(i%2?.45:-.3),2.05+i*.34,MZ-4.6+(i%3-1)*.4);pad.scale.y=.42;pad.castShadow=true;s.add(pad);}
+  // 門口斑馬線（綠白，逢甲路西側）+ 入口車道標線/三角錐
+  const zebraW=new T.MeshStandardMaterial({color:0xf2f2ec,roughness:.9});
+  const zebraG=new T.MeshStandardMaterial({color:0x3e9e6b,roughness:.9});
+  for(let i=0;i<9;i++){const st=new T.Mesh(new T.BoxGeometry(7.5,.06,1.05),i%2?zebraG:zebraW);
+   st.position.set(-4.5,.07,61.5+i*2.15);st.receiveShadow=true;s.add(st);}
+  for(let i=0;i<7;i++){const st=new T.Mesh(new T.BoxGeometry(1.0,.06,3.4),zebraW);
+   st.position.set(1.5+i*2.2,.07,93.5);st.receiveShadow=true;s.add(st);}
+  const coneM=new T.MeshStandardMaterial({color:0xe86a2a,roughness:.8});
+  for(const [cx,cz] of [[3.2,79.5],[6.5,80.6],[10,81.4],[13.5,82]]){
+   const cone=new T.Mesh(new T.ConeGeometry(.32,.85,12),coneM);cone.position.set(cx,.45,cz);cone.castShadow=true;s.add(cone);
+   const band=new T.Mesh(new T.CylinderGeometry(.21,.25,.18,12),zebraW);band.position.set(cx,.48,cz);s.add(band);}
+  // ===== 警衛室：米色弧形立面 + 深挑簷雨棚 + 玻璃帶 =====
+  const beige=new T.MeshStandardMaterial({color:0xd9c3a5,roughness:.88});
+  const beige2=new T.MeshStandardMaterial({color:0xcbb28f,roughness:.9});
+  const glassM=new T.MeshStandardMaterial({color:0x2e444c,roughness:.25,metalness:.35});
+  const GX=9.45,GZ=85.3;
+  // 弧形玻璃牆（面向西/西北）
+  const arcGlass=new T.Mesh(new T.CylinderGeometry(6.4,6.4,2.5,28,1,true,Math.PI*.62,Math.PI*.78),
+   new T.MeshStandardMaterial({color:0x334e57,roughness:.2,metalness:.3,side:T.DoubleSide}));
+  arcGlass.position.set(GX+2.2,1.75,GZ);s.add(arcGlass);
+  // 弧形米色牆裙與柱
+  const arcBase=new T.Mesh(new T.CylinderGeometry(6.45,6.5,.65,28,1,false,Math.PI*.62,Math.PI*.78),beige2);
+  arcBase.position.set(GX+2.2,.33,GZ);arcBase.castShadow=true;s.add(arcBase);
+  for(let i=0;i<=6;i++){const a=Math.PI*.62+i*(Math.PI*.78/6);
+   const pil=new T.Mesh(new T.BoxGeometry(.34,3.9,.34),beige);
+   pil.position.set(GX+2.2+Math.sin(a)*6.45,1.95,GZ+Math.cos(a)*6.45);pil.castShadow=true;s.add(pil);}
+  // 雨棚：大平板 + 弧形前緣，蓋住舊灰屋頂
+  const canopy=new T.Mesh(new T.BoxGeometry(13.5,.42,11.5),beige);
+  canopy.position.set(GX-.6,4.35,GZ);canopy.castShadow=canopy.receiveShadow=true;s.add(canopy);
+  const canopyEdge=new T.Mesh(new T.CylinderGeometry(5.75,5.75,.42,28,1,false,Math.PI*.5,Math.PI),beige);
+  canopyEdge.position.set(GX-7.35,4.35,GZ);canopyEdge.castShadow=true;s.add(canopyEdge);
+  const canopyTrim=new T.Mesh(new T.BoxGeometry(13.7,.16,11.7),beige2);
+  canopyTrim.position.set(GX-.6,4.08,GZ);s.add(canopyTrim);
+  // 崗亭內燈光感（玻璃後暖光面）
+  const glow=new T.Mesh(new T.PlaneGeometry(7.5,2.1),new T.MeshBasicMaterial({color:0xffe3ae}));
+  glow.position.set(GX-1.2,1.8,GZ);glow.rotation.y=-Math.PI/2;s.add(glow);
+  // ===== 旁邊建築（忠勤樓/資訊電機館一帶）：白色淺色立面 =====
+  // 忠勤樓南+西立面白牆板與窗格（蓋住紅色上色；SDG圖層切回時仍可看其他棟）
+  const whiteWall=new T.MeshStandardMaterial({color:0xf0ede6,roughness:.92});
+  const winM=new T.MeshStandardMaterial({color:0x3a4c55,roughness:.3,metalness:.25});
+  function facade(x,z,w,h,rotY){const grp=new T.Group();
+   const wall=new T.Mesh(new T.BoxGeometry(w,h,.22),whiteWall);wall.position.y=h/2;wall.castShadow=wall.receiveShadow=true;grp.add(wall);
+   const cols=Math.max(4,Math.round(w/3.1)),rows=Math.max(3,Math.round(h/3.7));
+   const wins=new T.InstancedMesh(new T.BoxGeometry(1.55,1.85,.1),winM,cols*rows);let wi=0;
+   const d=new T.Object3D();
+   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    d.position.set(-w/2+(c+.5)*(w/cols),1.9+r*(h-2.6)/Math.max(1,rows-1||1),.17);d.updateMatrix();wins.setMatrixAt(wi++,d.matrix);}
+   grp.add(wins);
+   for(let r=0;r<=rows;r++){const band=new T.Mesh(new T.BoxGeometry(w,.18,.08),beige2);
+    band.position.set(0,.7+r*(h-1.2)/rows,.16);grp.add(band);}
+   grp.position.set(x,0,z);grp.rotation.y=rotY;s.add(grp);}
+  facade(50.4,51.75,68,29.8,0);          // 忠勤樓南面（朝榕榕大道/西門）
+  facade(15.35,29,43,29.8,-Math.PI/2);   // 忠勤樓西面（朝逢甲路）
+  // 資訊電機館南面淺米色（實際非紅）
+  const infoWall=new T.Mesh(new T.BoxGeometry(52,18.6,.22),new T.MeshStandardMaterial({color:0xe6dcc8,roughness:.92}));
+  infoWall.position.set(290,9.3,41.65);infoWall.castShadow=true;s.add(infoWall);
+ })();
+
+
+ // ===== 白樓細節（柱廊/階梯/陽台/冷氣/灌木）+ 春雨塘噴水池 =====
+ (function(){
+  const white=new T.MeshStandardMaterial({color:0xf2efe8,roughness:.92});
+  const trim=new T.MeshStandardMaterial({color:0xd8cfbc,roughness:.9});
+  const dark=new T.MeshStandardMaterial({color:0x46545c,roughness:.5,metalness:.3});
+  const acM=new T.MeshStandardMaterial({color:0xc9cbc4,roughness:.7,metalness:.2});
+  const leaf=new T.MeshStandardMaterial({color:0x466f31,roughness:1,flatShading:true});
+  const leaf2=new T.MeshStandardMaterial({color:0x5c8739,roughness:1,flatShading:true});
+  function box(x,y,z,w,h,d,mat,ry=0){const m=new T.Mesh(new T.BoxGeometry(w,h,d),mat);
+   m.position.set(x,y,z);m.rotation.y=ry;m.castShadow=m.receiveShadow=true;s.add(m);return m;}
+  // 忠勤樓南面柱廊（朝西門/榕榕大道）：白柱列 + 樑 + 階梯入口
+  for(let i=0;i<15;i++){const x=20+i*4.35;
+   box(x,3.6,53.6,.62,7.2,.62,white); box(x,7.35,53.6,.95,.35,.95,trim); box(x,.25,53.6,.95,.5,.95,trim);}
+  box(50.4,7.75,53.6,64,.55,1.15,white); box(50.4,8.15,53.6,64,.28,1.3,trim);
+  for(let i=0;i<6;i++)box(50.4,.18+i*.22,57.6-i*.85,13-i*.4,.36,.95,trim); // 入口階梯
+  box(43.6,1.1,55.6,.4,2.2,4.6,trim); box(57.2,1.1,55.6,.4,2.2,4.6,trim);
+  // 陽台：每層南面外挑板 + 欄杆
+  for(let f=0;f<7;f++){const y=4.6+f*3.72;
+   box(50.4,y,52.55,66,.24,1.7,trim);
+   for(let i=0;i<44;i++)box(18.4+i*1.5,y+.55,53.32,.07,1.05,.07,dark);
+   box(50.4,y+1.08,53.32,66,.09,.09,dark);}
+  // 冷氣室外機（南面窗下，照片常見）
+  const acs=[];for(let f=1;f<8;f++)for(let i=0;i<18;i++)if((i*7+f*3)%5<2)acs.push([21+i*3.45,1.15+f*3.72,52.35]);
+  const acInst=new T.InstancedMesh(new T.BoxGeometry(1.05,.78,.42),acM,acs.length);
+  const dd=new T.Object3D();acs.forEach((p,i)=>{dd.position.set(...p);dd.updateMatrix();acInst.setMatrixAt(i,dd.matrix);});
+  acInst.castShadow=true;s.add(acInst);
+  // 樓前灌木列
+  for(let i=0;i<34;i++){const sh=new T.Mesh(new T.IcosahedronGeometry(.62+R2()*.35,1),i%2?leaf:leaf2);
+   sh.position.set(17.5+i*2.0,.62,55.9+(i%3)*.35);sh.scale.y=.7;sh.castShadow=true;s.add(sh);}
+  for(let i=0;i<14;i++){const sh=new T.Mesh(new T.IcosahedronGeometry(.6+R2()*.3,1),i%2?leaf2:leaf);
+   sh.position.set(13.6,.6,12+i*2.9);sh.scale.y=.7;sh.castShadow=true;s.add(sh);}
+  // ===== 春雨塘：藍色水池 + 玻璃磚牆 + 中央噴水（樹前）=====
+  const PX=332,PZ=78;
+  const poolWater=new T.Mesh(new T.CylinderGeometry(1,1,.32,44),
+   new T.MeshStandardMaterial({color:0x2e9fc4,roughness:.18,metalness:.1,transparent:true,opacity:.92}));
+  poolWater.scale.set(17,1,10.5);poolWater.position.set(PX,.42,PZ);poolWater.receiveShadow=true;s.add(poolWater);
+  const poolRim=new T.Mesh(new T.TorusGeometry(1,.16,10,64),trim);
+  poolRim.scale.set(17,10.5,1);poolRim.rotation.x=Math.PI/2;poolRim.position.set(PX,.62,PZ);s.add(poolRim);
+  // 玻璃磚牆（池邊弧形，半透明青綠磚格）
+  const gbC=document.createElement('canvas');gbC.width=gbC.height=256;const gg=gbC.getContext('2d');
+  gg.fillStyle='#9fd4cf';gg.fillRect(0,0,256,256);
+  for(let y=0;y<8;y++)for(let x=0;x<8;x++){gg.fillStyle='rgba('+(120+R2()*70|0)+','+(200+R2()*40|0)+','+(195+R2()*40|0)+',.85)';
+   gg.fillRect(x*32+2,y*32+2,28,28);}
+  gg.strokeStyle='rgba(240,250,248,.9)';gg.lineWidth=3;
+  for(let i=0;i<=8;i++){gg.beginPath();gg.moveTo(i*32,0);gg.lineTo(i*32,256);gg.stroke();
+   gg.beginPath();gg.moveTo(0,i*32);gg.lineTo(256,i*32);gg.stroke();}
+  const gbTex=new T.CanvasTexture(gbC);gbTex.wrapS=gbTex.wrapT=T.RepeatWrapping;gbTex.repeat.set(10,1);gbTex.colorSpace=T.SRGBColorSpace;
+  const gbWall=new T.Mesh(new T.CylinderGeometry(1,1,1.7,44,1,true,Math.PI*.08,Math.PI*.84),
+   new T.MeshStandardMaterial({map:gbTex,transparent:true,opacity:.82,roughness:.25,side:T.DoubleSide}));
+  gbWall.scale.set(18.2,1,11.7);gbWall.position.set(PX,1.15,PZ);s.add(gbWall);
+  // 噴水：中央柱 + 三層水花錐 + 水珠點
+  const fountainBase=new T.Mesh(new T.CylinderGeometry(1.5,1.9,.8,20),trim);
+  fountainBase.position.set(PX,.8,PZ);fountainBase.castShadow=true;s.add(fountainBase);
+  const jetM=new T.MeshStandardMaterial({color:0xcfeef7,transparent:true,opacity:.55,roughness:.1});
+  const jet=new T.Mesh(new T.CylinderGeometry(.16,.3,4.6,10),jetM);jet.position.set(PX,3.4,PZ);s.add(jet);
+  for(let i=0;i<3;i++){const cone=new T.Mesh(new T.ConeGeometry(1.1+i*1.15,1.5,20,1,true),jetM);
+   cone.position.set(PX,4.9-i*1.25,PZ);s.add(cone);}
+  const drops=[];for(let i=0;i<260;i++){const a=R2()*Math.PI*2,r=.4+R2()*3.4;
+   drops.push([PX+Math.cos(a)*r,1.1+R2()*4.4-(r*r)*.22,PZ+Math.sin(a)*r*.75]);}
+  const dropInst=new T.InstancedMesh(new T.SphereGeometry(.09,6,5),
+   new T.MeshBasicMaterial({color:0xe8f7fc,transparent:true,opacity:.85}),drops.length);
+  drops.forEach((p,i)=>{dd.position.set(...p);dd.updateMatrix();dropInst.setMatrixAt(i,dd.matrix);});
+  s.add(dropInst);
+  // 池邊灌木與樹下座椅
+  for(let i=0;i<20;i++){const a=i/20*Math.PI*2;if(Math.sin(a)>.55)continue;
+   const sh=new T.Mesh(new T.IcosahedronGeometry(.65+R2()*.3,1),i%2?leaf:leaf2);
+   sh.position.set(PX+Math.cos(a)*19.2,.65,PZ+Math.sin(a)*12.6);sh.scale.y=.72;sh.castShadow=true;s.add(sh);}
+ })();
+
  // 共善樓真實外觀：日檜木豎向格柵（隈研吾地景建築，玻璃帷幕+檜木格柵+綠屋頂）
  const fins=[];
  for(const b of B){if(b.s!=='kuma')continue;
@@ -2309,5 +2495,10 @@ addEventListener('resize', () => { labelTags(); dirty = true })
 apply()
 }
 
-</script></html>
+</script>
+<script>
+// 預設原本外觀（建築白色/淺色照實際）；SDG 資訊圖層在右下選單可切回
+addEventListener('load',()=>{const sel=document.getElementById('lyr');if(sel&&sel.value){sel.value='';sel.dispatchEvent(new Event('change'));}});
+</script>
+</html>
 
