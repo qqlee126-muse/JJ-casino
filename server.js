@@ -425,6 +425,66 @@ async function stockChart(code){ // Yahoo 日內走勢（指數 ^TWII、個股 c
   return {points:[],fetchedAt:0,error:'fetch-fail'};
 }
 
+
+/* v2.9.43 J幣股票比賽：獨立J幣（每人初始100萬，與賭城錢包分開，依名字存雲端/Upstash）。
+   真股價買賣（TWSE即時），伺服器驗餘額/持股，J幣只能靠買賣股票變動，不能灌錢。
+   2026-12-28 週一正式計績：之前可先買佈局；比賽開始後第一次結算總資產當基準算報酬率。
+   AI 150位也參賽：同樣100萬、真股價買進（建立當下市價），不作弊。 */
+const SG_START=Date.parse('2026-12-28T00:00:00+08:00');
+const SG_INIT=1000000, SG_FEE=0.001425, SG_TAX=0.003;
+const SG_AI_POOL=['2330','2317','2454','2308','2382','2412','2881','2882','2891','1301','1303','2002','2303','3711','2357','3008','1216','2912','2207','2603','2615','2886','2892','2884','5871','3231','2379','3034','2408','2609'];
+const SG_AI_NAMES=['暗黑破壞神','蒼藍猛獸','夜之帝王','麻將魔王','拉霸修羅','影之賭聖','深淵凝視者','緋紅騎士','絕對零度','雷霆戰神','闇夜獵手','龍之傳人','不死鳥','幻影刺客','星辰守護者','血色薔薇','孤獨的狼','命運之子','虛空行者','聖光審判者','魔劍士','夜叉丸','九尾妖狐','冰封王座','烈焰魔女','暗影君主','天選之人','破滅之刃','蒼穹之翼','冥界使者','黑炎龍','白銀聖騎士','紫電狂刀','修羅場之王','賭場死神','牌桌霸主','連莊魔人','天胡傳說','鬼牌獵人','大老二之神','德州狂徒','小瑪莉女王','練功房霸王','挑戰盃之巔','接龍賢者','排七戰神','撿紅點魔導師','UNO破壞者','蒼藍賭徒','最終兵器','蒼穹霸主','幽冥使者','櫻花劍客','雷霆女神','深海巨獸','火焰領主','冰霜女王','暗影獵手','光明騎士','混沌魔王','星塵旅人','月光女巫','太陽神子','風暴之眼','大地守護者','天空之城主','海洋之心','森林精靈王','沙漠之狐','雪山飛狐','夜行者','破曉者','黃昏騎士','午夜魔術師','黎明戰士','鋼鐵俠客','翡翠龍','紅寶石公主','藍寶石王子','鑽石獵人','黃金賭徒','白銀槍手','青銅武士','黑鐵將軍','紫金法師','天行者','地行者','海行者','空行者','夢行者','幻影女王','魅影刺客','鬼影忍者','神影戰士','魔影法師','龍騎士','鳳凰女','麒麟兒','玄武將','白虎君','青龍使','朱雀姬','騰蛇君','勾陳將','太歲星君','賭神傳人','牌王之王','麻將天后','拉霸皇帝','德州女王','大老二王子','撿紅點公主','排七騎士','抽鬼牌獵人','接龍大師','練功狂人','挑戰者聯盟','幸運女神','財神爺','福星高照','招財貓王','進寶童子','金元寶','銀元寶','銅錢串','夜市霸主','珍奶女王','鹽酥雞王子','雞排俠客','臭豆腐魔王','滷肉飯之神','牛肉麵大師','小籠包公主','鳳梨酥王子','太陽餅騎士','黑糖珍珠姬','冬瓜茶俠','愛玉仙子','仙草魔王','豆花女王','機車騎士','捷運俠客','高鐵王子','台鐵公主','公車司機王','便利商店之神','夜市女王','廟口霸主','漁港之子','山林獵人'];
+function sgDb(){ if(!db.stockGame||typeof db.stockGame!=='object')db.stockGame={accounts:{},ai:{}};
+  if(!db.stockGame.accounts)db.stockGame.accounts={}; if(!db.stockGame.ai)db.stockGame.ai={}; return db.stockGame; }
+function sgAccount(name){ const g=sgDb(),k=norm(name);
+  if(!g.accounts[k]){ g.accounts[k]={name:String(name).slice(0,24),cash:SG_INIT,holdings:{},trades:[],createdAt:Date.now()}; saveDb(); }
+  return g.accounts[k]; }
+function sgSeedRand(seed){ let a=0; for(const c of seed)a=(Math.imul(a,31)+c.charCodeAt(0))|0;
+  return ()=>{ a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296; }; }
+async function sgEnsureAi(){ const g=sgDb(); if(Object.keys(g.ai).length>=SG_AI_NAMES.length)return;
+  const q=await twseQuotes(SG_AI_POOL); const byCode={}; q.quotes.forEach(x=>{if(x.price>0)byCode[x.code]=x});
+  const codes=Object.keys(byCode); if(codes.length<5)return; // 抓不到真股價就不建，不編假價
+  SG_AI_NAMES.forEach(nm=>{ const k=norm(nm); if(g.ai[k])return;
+    const r=sgSeedRand('sg-ai-'+nm); const acc={name:nm,ai:true,cash:SG_INIT,holdings:{},trades:[],createdAt:Date.now()};
+    const nPick=2+Math.floor(r()*3), picked=new Set();
+    while(picked.size<nPick)picked.add(codes[Math.floor(r()*codes.length)]);
+    const alloc=0.5+r()*0.45; // 投入50%~95%資金，其餘留現金
+    [...picked].forEach(code=>{ const quote=byCode[code];
+      const budget=SG_INIT*alloc/nPick, shares=Math.max(1,Math.floor(budget/quote.price));
+      const amt=shares*quote.price, fee=Math.max(20,Math.round(amt*SG_FEE));
+      if(acc.cash<amt+fee)return;
+      acc.cash-=Math.round(amt+fee);
+      acc.holdings[code]={code,name:quote.name,shares,avgCost:+(amt/shares).toFixed(2)};
+      acc.trades.push({ts:Date.now(),side:'buy',code,name:quote.name,shares,price:quote.price,fee}); });
+    g.ai[k]=acc; });
+  saveDb(); }
+async function sgQuotesFor(accs){ const codes=new Set();
+  accs.forEach(a=>Object.keys(a.holdings||{}).forEach(c=>codes.add(c)));
+  const list=[...codes], byCode={};
+  for(let i=0;i<list.length;i+=25){ const q=await twseQuotes(list.slice(i,i+25));
+    q.quotes.forEach(x=>byCode[x.code]=x); }
+  return byCode; }
+function sgView(acc,byCode){ let mv=0; const holdings=Object.values(acc.holdings||{}).map(h=>{
+    const q=byCode[h.code], price=q&&q.price!=null?q.price:h.avgCost;
+    const value=Math.round(price*h.shares); mv+=value;
+    const cost=Math.round(h.avgCost*h.shares);
+    return {code:h.code,name:h.name,shares:h.shares,avgCost:h.avgCost,price:+price,
+      changePct:q?q.changePct:null,value,cost,pl:value-cost,
+      plPct:cost?+((value-cost)/cost*100).toFixed(2):0}; }).sort((a,b)=>b.value-a.value);
+  const total=Math.round(acc.cash)+mv;
+  const base=acc.contestBase||SG_INIT;
+  return {name:acc.name,ai:!!acc.ai,cash:Math.round(acc.cash),holdings,marketValue:mv,total,
+    base,retPct:+((total-base)/base*100).toFixed(2),ret:total-base,
+    trades:(acc.trades||[]).slice(-20).reverse()}; }
+function sgSnapshot(acc,total){ if(Date.now()>=SG_START&&!acc.contestBase){ acc.contestBase=total; saveDb(); } }
+async function sgRank(){ await sgEnsureAi(); const g=sgDb();
+  const accs=[...Object.values(g.accounts),...Object.values(g.ai)];
+  const byCode=await sgQuotesFor(accs);
+  const rows=accs.map(a=>{ const v=sgView(a,byCode); sgSnapshot(a,v.total);
+    return sgView(a,byCode); }).sort((a,b)=>b.total-a.total);
+  rows.forEach((r,i)=>r.rank=i+1);
+  return {rows,started:Date.now()>=SG_START,startAt:SG_START,init:SG_INIT}; }
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -577,6 +637,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { ok:false, error:'unauthorized' }, 401);
       const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt, credits:oldRec.credits, stockFavs:oldRec.stockFavs, stockFavsAt:oldRec.stockFavsAt, stockPhone:oldRec.stockPhone, stockPhoneAt:oldRec.stockPhoneAt } : {};
       delete db.players[norm(body.renamedFrom)];
+      { const g=sgDb(),ok2=norm(body.renamedFrom),nk=norm(body.name); if(g.accounts[ok2]&&!g.accounts[nk]){g.accounts[nk]=g.accounts[ok2];g.accounts[nk].name=String(body.name).slice(0,24);delete g.accounts[ok2];saveDb();} } // v2.9.43 J幣帳戶改名跟著走
       const ok = upsertPlayer(body, body.authToken, {baseline: oldRec ? oldRec.balance : undefined}) === true;
       if (ok && carry.pwHash) { const nr=db.players[norm(body.name)];
         nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt;
@@ -717,6 +778,67 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
+
+  if (p === '/api/stock/account' && req.method === 'POST') { // v2.9.43 J幣帳戶（初始100萬）
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    if (!name) return sendJson(res, { ok:false, error:'no-name' }, 400);
+    if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
+    if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    const acc = sgAccount(name);
+    const byCode = await sgQuotesFor([acc]);
+    const v = sgView(acc, byCode); sgSnapshot(acc, v.total);
+    return sendJson(res, { ok:true, account: sgView(acc, byCode),
+      started: Date.now()>=SG_START, startAt: SG_START, init: SG_INIT });
+  }
+  if (p === '/api/stock/trade' && req.method === 'POST') { // v2.9.43 買賣：伺服器用真股價成交、驗餘額/持股
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const code = String(body.code || '').trim().toUpperCase();
+    const side = body.side === 'sell' ? 'sell' : 'buy';
+    const shares = Math.floor(Number(body.shares));
+    if (!name || !/^[0-9A-Z]{4,6}$/.test(code) || !(shares > 0) || shares > 10000000)
+      return sendJson(res, { ok:false, error:'bad' }, 400);
+    if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
+    if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    const acc = sgAccount(name);
+    const byCode0 = await sgQuotesFor([acc]); sgSnapshot(acc, sgView(acc, byCode0).total);
+    const q = await twseQuotes([code]);
+    const quote = q.quotes.find(x => x.code === code);
+    if (!quote || !(quote.price > 0))
+      return sendJson(res, { ok:false, error:'no-price', msg:'抓不到即時股價，先不成交' }, 409);
+    const price = quote.price, amt = price * shares;
+    const fee = Math.max(20, Math.round(amt * SG_FEE));
+    if (side === 'buy') {
+      const cost = Math.round(amt) + fee;
+      if (acc.cash < cost) return sendJson(res, { ok:false, error:'no-cash',
+        msg:'J幣不夠：需要 '+cost.toLocaleString('en-US')+'，你有 '+Math.round(acc.cash).toLocaleString('en-US') }, 409);
+      acc.cash -= cost;
+      const h = acc.holdings[code] || { code, name: quote.name, shares: 0, avgCost: 0 };
+      h.avgCost = +(((h.avgCost * h.shares) + amt) / (h.shares + shares)).toFixed(2);
+      h.shares += shares; h.name = quote.name; acc.holdings[code] = h;
+      acc.trades.push({ ts:Date.now(), side, code, name:quote.name, shares, price, fee });
+    } else {
+      const h = acc.holdings[code];
+      if (!h || h.shares < shares) return sendJson(res, { ok:false, error:'no-shares',
+        msg:'持股不夠：你有 '+(h?h.shares:0)+' 股' }, 409);
+      const tax = Math.round(amt * SG_TAX);
+      const gain = Math.round(amt) - fee - tax;
+      acc.cash += gain; h.shares -= shares;
+      if (h.shares <= 0) delete acc.holdings[code];
+      acc.trades.push({ ts:Date.now(), side, code, name:quote.name, shares, price, fee, tax });
+      acc.trades = acc.trades.slice(-200); saveDb();
+      const byCode = await sgQuotesFor([acc]);
+      return sendJson(res, { ok:true, price, fee, tax, gain, account: sgView(acc, byCode) });
+    }
+    acc.trades = acc.trades.slice(-200); saveDb();
+    const byCode = await sgQuotesFor([acc]);
+    return sendJson(res, { ok:true, price, fee, account: sgView(acc, byCode) });
+  }
+  if (p === '/api/stock/rank') { // v2.9.43 股王排行榜（真人+AI，總資產排名）
+    const r = await sgRank();
+    return sendJson(res, Object.assign({ ok:true }, r));
+  }
   if (p === '/api/stock') { const codes=String(url.searchParams.get('codes')||'t00').split(',')
       .map(c=>c.trim()).filter(c=>/^[0-9A-Za-z]{3,6}$/.test(c)).slice(0,35);
     return sendJson(res, Object.assign({ok:true}, await twseQuotes(codes.length?codes:['t00']))); }
@@ -727,7 +849,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.35' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.43' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {

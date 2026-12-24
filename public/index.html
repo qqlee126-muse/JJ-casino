@@ -1560,7 +1560,7 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  .bjBigBtn{min-height:46px}
 }
 
-/* v2.9.42 骰子三台：滿版一屏不捲，手機/iPad/電腦同版 */
+/* v2.9.43 骰子三台：滿版一屏不捲，手機/iPad/電腦同版 */
 #diceScreen{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;z-index:46;
  padding:58px 10px 10px;box-sizing:border-box;
  background:radial-gradient(900px 560px at 50% -10%,#7a1f3a,#3d0f1e 60%,#240812)}
@@ -1596,6 +1596,27 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  .diceFace{width:clamp(56px,17dvh,84px)}
  .dicePick{min-height:42px}.dicePick.big{min-height:52px}
 }
+
+/* v2.9.43 J幣股票比賽 */
+.sgSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}
+.sgSummary span{background:rgba(255,233,184,.09);border:2px solid rgba(255,215,106,.5);border-radius:12px;padding:8px;font-size:14px;text-align:center}
+.sgSummary b{display:block;font-size:19px;color:#ffe27a}
+.sgTradeBtn{min-height:42px;padding:4px 14px;border-radius:10px;border:3px solid #ffd76a;background:#b91c1c;color:#fff;font-weight:900;font-size:16px;cursor:pointer}
+.sgTradeBtn.sell{background:#15803d}
+.sgHold{cursor:default}
+#tradePanel{position:fixed;inset:0;z-index:120;display:none;background:rgba(10,6,16,.85)}
+#tradePanel.on{display:flex;align-items:center;justify-content:center}
+.sgQtyRow{display:flex;gap:8px;justify-content:center;align-items:center;margin:12px 0;flex-wrap:wrap}
+.sgQtyRow input{width:150px;min-height:54px;font-size:24px;text-align:center;border-radius:12px;border:3px solid #c99a5b;font-weight:900}
+.sgUnit{min-height:54px;padding:4px 14px;border-radius:12px;border:3px solid #c99a5b;background:#3a2a4a;color:#ffe9b8;font-weight:900;font-size:16px;cursor:pointer}
+.sgUnit.on{background:#ffd76a;color:#4a2a08}
+.sgQuick{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0}
+.sgQuick button{min-height:46px;padding:4px 14px;border-radius:10px;border:2px solid #c99a5b;background:rgba(255,233,184,.12);color:#ffe9b8;font-weight:900;cursor:pointer}
+.boardTabs{display:flex;gap:8px;padding:8px 14px 0}
+.boardTabs button{flex:1;min-height:50px;border-radius:12px;border:3px solid #c99a5b;background:#3a2a4a;color:#ffe9b8;font-weight:900;font-size:17px;cursor:pointer}
+.boardTabs button.on{background:#ffd76a;color:#4a2a08}
+.sgRankDetail{padding:4px 10px 10px 54px}
+@media(max-width:640px){.sgSummary{grid-template-columns:1fr 1fr}.stkRow{font-size:15px}}
 </style>
 <style>
 #mpJoinBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:90;display:none;
@@ -2322,12 +2343,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.42</div>
-<script src="qrcode.min.js?v=2942"></script>
-<script src="games.js?v=2942"></script>
-<script src="app.js?v=2942"></script>
-<script src="mahjong.js?v=2942"></script>
-<script src="poker.js?v=2942"></script>
-<script src="hls.min.js?v=2942"></script>
-<script src="casino.js?v=2942"></script>
+<div id="version">v2.9.43</div>
+<script src="qrcode.min.js?v=2943"></script>
+<script src="games.js?v=2943"></script>
+<script src="app.js?v=2943"></script>
+<script src="mahjong.js?v=2943"></script>
+<script src="poker.js?v=2943"></script>
+<script src="hls.min.js?v=2943"></script>
+<script src="casino.js?v=2943"></script>
 </body></html>

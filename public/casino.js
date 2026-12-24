@@ -1373,13 +1373,15 @@ function stockQuoteRow(q,extra){
   +'<span class="stkName">'+escHtml(q.name)+'</span>'
   +'<span class="stkPrice" style="color:'+stkColor(q.change)+'">'+stkFmt(q.price)+'</span>'
   +'<span style="color:'+stkColor(q.change)+'">'+(q.change>0?'▲':q.change<0?'▼':'')+stkFmt(Math.abs(q.change||0))+' ('+stkFmt(q.changePct,2)+'%)</span>'
-  +(extra||'')+'<button class="stkFav" data-fav="'+q.code+'" data-name="'+escHtml(q.name)+'">'+(fav?'⭐':'☆')+'</button></div>';
+  +(extra||'')+'<button class="sgTradeBtn" data-buy="'+q.code+'" data-name="'+escHtml(q.name)+'" data-price="'+(q.price||0)+'">買進</button>'
+  +'<button class="stkFav" data-fav="'+q.code+'" data-name="'+escHtml(q.name)+'">'+(fav?'⭐':'☆')+'</button></div>';
 }
 async function openStockPanel(fromPhone){
  let el=$('officePanel');
  if(!el){el=document.createElement('div');el.id='officePanel';document.body.appendChild(el)}
  el.innerHTML='<div class="officeCard stockCard"><h2>'+(fromPhone?'📱 股票行動購':'📈 股票觀看室')+'</h2>'
   +'<div id="stkIndex" class="stkIndex">行情載入中…</div>'
+  +'<div id="stkGame"><div class="mgrNote">🪙 J幣股票比賽載入中…</div></div>'
   +'<canvas id="stkChart" width="640" height="180"></canvas>'
   +'<div class="stkSearch"><input id="stkQ" placeholder="輸入代號或名稱，例 2330 / 台積電">'
   +'<button class="btn primary" id="stkGo">查股價</button></div>'
@@ -1426,9 +1428,147 @@ async function openStockPanel(fromPhone){
  };
  $('stkGo').onclick=search;
  $('stkQ').onkeydown=e=>{if(e.key==='Enter')search()};
- render();clearInterval(stockPanelTimer);
- stockPanelTimer=setInterval(()=>{if(el.classList.contains('on'))render();else clearInterval(stockPanelTimer)},30000);
+ render();loadStockGame();clearInterval(stockPanelTimer);
+ stockPanelTimer=setInterval(()=>{if(el.classList.contains('on')){render();loadStockGame()}else clearInterval(stockPanelTimer)},30000);
 }
+
+/* v2.9.43 J幣股票比賽：獨立J幣初始100萬，股票室/行動購都能買賣，庫存查詢，股王榜 */
+let sgAccountCache=null,sgStarted=false;
+const jfmt=n=>'J$'+Math.round(n).toLocaleString('en-US');
+async function sgFetch(path,body){const base=cloudBase()||'https://jj-casino.onrender.com';
+ const r=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined},body))}:{});
+ return r.json()}
+async function loadStockGame(){const el=$('stkGame');if(!el)return;
+ try{const j=await sgFetch('/api/stock/account',{});
+  if(!j.ok)throw new Error(j.error||'fail');
+  sgAccountCache=j.account;sgStarted=j.started;renderStockGame();
+ }catch(e){el.innerHTML='<div class="mgrNote">🪙 J幣股票比賽連不上雲端，連上後再開一次</div>'}}
+function renderStockGame(){const el=$('stkGame'),a=sgAccountCache;if(!el||!a)return;
+ const plCol=a.ret>0?'#ff4d4d':a.ret<0?'#37e08a':'#ffe9b8';
+ const holds=a.holdings.length?a.holdings.map(h=>
+  '<div class="stkRow sgHold"><span class="stkCode">'+h.code+'</span><span class="stkName">'+escHtml(h.name)+'</span>'
+  +'<span>'+h.shares.toLocaleString()+'股</span><span class="stkVol">成本 '+stkFmt(h.avgCost)+'・現價 '+stkFmt(h.price)+'</span>'
+  +'<span style="font-weight:900">市值 '+jfmt(h.value)+'</span>'
+  +'<span style="color:'+(h.pl>0?'#ff4d4d':h.pl<0?'#37e08a':'#ffe9b8')+';font-weight:900">'
+  +(h.pl>=0?'+':'−')+jfmt(Math.abs(h.pl)).slice(2)+' ('+(h.plPct>=0?'+':'')+h.plPct+'%)</span>'
+  +'<button class="sgTradeBtn sell" data-sell="'+h.code+'" data-name="'+escHtml(h.name)+'" data-price="'+h.price+'" data-shares="'+h.shares+'">賣出</button></div>').join('')
+  :'<div class="mgrNote">還沒有庫存，搜尋股票按「買進」開始佈局</div>';
+ const trades=a.trades&&a.trades.length?'<div class="mgrNote" style="text-align:left">最近交易：'
+  +a.trades.slice(0,5).map(t=>(t.side==='buy'?'買':'賣')+' '+escHtml(t.name)+' '+t.shares+'股 @'+stkFmt(t.price)).join('・')+'</div>':'';
+ el.innerHTML='<h3>🪙 J幣股票比賽</h3>'
+  +'<div class="sgSummary"><span>總資產<b>'+jfmt(a.total)+'</b></span>'
+  +'<span>J幣餘額<b>'+jfmt(a.cash)+'</b></span>'
+  +'<span>股票市值<b>'+jfmt(a.marketValue)+'</b></span>'
+  +'<span>報酬率<b style="color:'+plCol+'">'+(a.retPct>=0?'+':'')+a.retPct+'%</b></span></div>'
+  +'<div class="mgrNote">'+(sgStarted?'🏁 比賽進行中（12/28 開始計績，基準 '+jfmt(a.base)+'）'
+    :'📅 12/28 週一正式開始比賽，現在先買先佈局；每人初始 J$1,000,000，跟賭城錢包分開')
+  +'・手續費0.1425%、賣出證交稅0.3%</div>'
+  +'<h3>📦 我的庫存</h3>'+holds+trades
+  +'<button class="btn primary sitBtn" id="sgRankBtn">📈 看股王排行榜</button>';
+ el.querySelectorAll('[data-sell]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();
+  openTradeDialog('sell',b.dataset.sell,b.dataset.name,parseFloat(b.dataset.price),parseInt(b.dataset.shares))});
+ const rb=$('sgRankBtn');if(rb)rb.onclick=()=>{closeOfficePanel();clearInterval(stockPanelTimer);openLeaderboard('stock')};
+}
+function openTradeDialog(side,code,name,price,ownShares){
+ let el=$('tradePanel');
+ if(!el){el=document.createElement('div');el.id='tradePanel';document.body.appendChild(el)}
+ const a=sgAccountCache;
+ el.innerHTML='<div class="officeCard stockCard" style="text-align:center"><h2>'
+  +(side==='buy'?'🟥 買進':'🟩 賣出')+' '+code+' '+escHtml(name)+'</h2>'
+  +'<div class="stkIndex">現價 <b>'+stkFmt(price)+'</b> J幣/股</div>'
+  +'<div class="mgrNote">'+(side==='buy'
+    ?'J幣餘額 '+(a?jfmt(a.cash):'—')+'・最多約買 '+(a&&price>0?Math.floor(a.cash/(price*1.001425)).toLocaleString():'—')+' 股'
+    :'你持有 '+(ownShares||0).toLocaleString()+' 股')+'</div>'
+  +'<div class="sgQtyRow"><button class="sgUnit on" data-unit="1">股</button>'
+  +'<button class="sgUnit" data-unit="1000">張（1000股）</button>'
+  +'<input id="sgQty" type="number" inputmode="numeric" min="1" value="'+(side==='buy'?'100':'1')+'"></div>'
+  +'<div class="sgQuick">'+[100,500,1000,5000].map(n=>'<button data-q="'+n+'">'+n+'股</button>').join('')
+  +(side==='sell'?'<button data-q="'+(ownShares||0)+'">全部賣出</button>':'')+'</div>'
+  +'<div id="sgEst" class="mgrNote" style="font-size:18px"></div>'
+  +'<div id="sgMsg" style="min-height:26px;color:#ff8a8a;font-weight:900"></div>'
+  +'<button class="btn primary sitBtn" id="sgConfirm">✅ 確認'+(side==='buy'?'買進':'賣出')+'</button>'
+  +'<button class="btn sitBtn" id="sgCancel">取消</button></div>';
+ el.classList.add('on');sfx('click');
+ let unit=1;
+ const shares=()=>Math.max(0,Math.floor((parseFloat($('sgQty').value)||0)*unit));
+ const est=()=>{const sh=shares(),amt=price*sh,fee=Math.max(20,Math.round(amt*0.001425));
+  $('sgEst').innerHTML=sh>0?(side==='buy'
+   ?'約需 <b>'+jfmt(amt+fee)+'</b>（股款 '+jfmt(amt)+'＋手續費 '+jfmt(fee)+'），以成交當下真股價為準'
+   :'約拿回 <b>'+jfmt(amt-fee-Math.round(amt*0.003))+'</b>（股款 '+jfmt(amt)+'－手續費 '+jfmt(fee)+'－證交稅 '+jfmt(Math.round(amt*0.003))+'），以成交當下真股價為準')
+   :'輸入股數'};
+ el.querySelectorAll('.sgUnit').forEach(b=>b.onclick=()=>{unit=parseInt(b.dataset.unit);
+  el.querySelectorAll('.sgUnit').forEach(x=>x.classList.toggle('on',x===b));est()});
+ el.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{unit=1;
+  el.querySelectorAll('.sgUnit').forEach(x=>x.classList.toggle('on',x.dataset.unit==='1'));
+  $('sgQty').value=b.dataset.q;est()});
+ $('sgQty').oninput=est;est();
+ $('sgCancel').onclick=()=>el.classList.remove('on');
+ $('sgConfirm').onclick=async()=>{const sh=shares();
+  if(!(sh>0)){$('sgMsg').textContent='先輸入股數';return}
+  $('sgConfirm').disabled=true;$('sgMsg').textContent='成交中…';
+  try{const j=await sgFetch('/api/stock/trade',{code,side,shares:sh});
+   if(!j.ok){$('sgMsg').textContent=j.msg||'成交失敗，再試一次';$('sgConfirm').disabled=false;return}
+   sgAccountCache=j.account;el.classList.remove('on');sfx('win');renderStockGame();
+   toast('<div class="settleAmt win">'+(side==='buy'?'🟥 買進成功':'🟩 賣出成功')+'</div>'
+    +'<div class="settleLabel">'+code+' '+escHtml(name)+' '+sh.toLocaleString()+'股 @'+stkFmt(j.price)+'</div>'
+    +'<div class="settleFormula">J幣餘額 '+jfmt(j.account.cash)+'・總資產 '+jfmt(j.account.total)+'</div>',5200);
+  }catch(e){$('sgMsg').textContent='連不上雲端，沒有成交';$('sgConfirm').disabled=false}}};
+window.__loadStockGame=loadStockGame;
+/* v2.9.43 股王排行榜分頁 */
+let boardTab='casino',sgRankCache=null,sgRankAt=0,sgRankOpen=null;
+function boardTabsHTML(){return '<div class="boardTabs">'
+ +'<button data-btab="casino" class="'+(boardTab==='casino'?'on':'')+'">🏆 賭城榜</button>'
+ +'<button data-btab="stock" class="'+(boardTab==='stock'?'on':'')+'">📈 股王榜</button></div>'}
+function bindBoardTabs(el){el.querySelectorAll('[data-btab]').forEach(b=>b.onclick=()=>{
+ boardTab=b.dataset.btab;sfx('click');boardDetailKey=null;
+ if(boardTab==='stock')renderStockRank(el,true);else renderLeaderboard(el)})}
+async function renderStockRank(el,force){
+ if(!force&&Date.now()-sgRankAt<14000&&sgRankCache){/* 用快取不重抓 */}
+ else{try{const j=await sgFetch('/api/stock/rank');if(j.ok){sgRankCache=j;sgRankAt=Date.now()}}catch(e){}}
+ const d=sgRankCache,medals=['🥇','🥈','🥉'];
+ if(!d){el.innerHTML='<div class="boardCard">'+ledFrameHTML()+'<div class="boardHead"><div class="promptTitle">📈 股王排行榜<small>載入中…</small></div>'
+   +'<button class="wardCloseX" id="boardCloseX">✕</button></div>'+boardTabsHTML()
+   +'<div class="boardScroll"><div class="boardFeedRow"><span>連不上雲端或載入中…</span></div></div></div>';
+  $('boardCloseX').onclick=closeLeaderboard;bindBoardTabs(el);return}
+ const rowOf=r=>{const me=!r.ai&&normName(r.name)===normName(curName);
+  const open=sgRankOpen===r.name+'|'+(r.ai?1:0);
+  const detail=open?'<div class="sgRankDetail">'
+   +(r.holdings.length?r.holdings.map(h=>'<div class="boardFeedRow"><span>'+h.code+' '+escHtml(h.name)
+     +' '+h.shares.toLocaleString()+'股・成本'+stkFmt(h.avgCost)+'・現價'+stkFmt(h.price)+'</span><small>'
+     +jfmt(h.value)+'（'+(h.plPct>=0?'+':'')+h.plPct+'%）</small></div>').join('')
+    :'<div class="boardFeedRow"><span>還沒買股票，現金 '+jfmt(r.cash)+'</span></div>')
+   +'<div class="boardFeedRow"><span>J幣現金 '+jfmt(r.cash)+'・股票市值 '+jfmt(r.marketValue)+'</span></div></div>':'';
+  return '<div class="boardRow tap'+(me?' me':'')+(r.rank<=3?' top'+r.rank:'')+'" data-sgrank="'+escHtml(r.name)+'|'+(r.ai?1:0)+'">'
+   +'<span class="boardRank">'+(medals[r.rank-1]||r.rank)+'</span>'
+   +'<span class="boardName">'+escHtml(r.name)+(me?'<em class="boardMeTag">你</em>'
+    :r.ai?'<em class="bdAiTag">AI</em>':'<em class="boardRealTag">真人</em>')+'</span>'
+   +'<span class="boardAmt">'+jfmt(r.total)+'<small style="display:block;color:'
+   +(r.retPct>0?'#ff8a8a':r.retPct<0?'#37e08a':'#ffe9b8')+'">'
+   +(r.retPct>=0?'+':'')+r.retPct+'%</small></span><span class="boardGo">'+(open?'▾':'›')+'</span></div>'+detail};
+ const top=d.rows.slice(0,30),reals=d.rows.filter(r=>!r.ai);
+ const me=d.rows.find(r=>!r.ai&&normName(r.name)===normName(curName));
+ el.innerHTML='<div class="boardCard">'+ledFrameHTML()+'<div class="boardHead"><div class="promptTitle">📈 股王排行榜'
+  +'<small>'+(d.started?'比賽進行中':'12/28 週一正式開始，現在先佈局')
+  +'・每人初始 J$1,000,000・真人＋150位AI・點名字看持股</small></div>'
+  +'<button class="wardCloseX" id="boardCloseX" aria-label="關閉">✕</button></div>'
+  +boardTabsHTML()
+  +'<div class="boardScroll">'
+  +(me?'<div class="boardWeek">你現在第 <b>'+me.rank+'</b> 名・總資產 <b>'+jfmt(me.total)
+    +'</b>・報酬率 <b>'+(me.retPct>=0?'+':'')+me.retPct+'%</b><br>去股票觀看室或右下手機買賣股票</div>'
+    :'<div class="boardWeek">你還沒開J幣帳戶，去股票觀看室就會自動開（初始 J$1,000,000）</div>')
+  +'<div class="boardList">'+top.map(rowOf).join('')+'</div>'
+  +'<div class="boardFeed"><b>👥 真人股王（共 '+reals.length+' 位）</b>'
+  +'<div class="boardList" style="margin-top:8px">'+reals.map(rowOf).join('')+'</div></div>'
+  +'<div class="promptNote">AI 同樣初始 J$1,000,000、用真股價買進，不作弊；總資產＝J幣現金＋股票市值（即時股價）</div>'
+  +'</div><div class="wardFoot"><button class="btn primary sitBtn" id="boardClose">關閉</button></div></div>';
+ $('boardClose').onclick=closeLeaderboard;$('boardCloseX').onclick=closeLeaderboard;
+ bindBoardTabs(el);
+ el.querySelectorAll('[data-sgrank]').forEach(r=>r.onclick=()=>{
+  sgRankOpen=sgRankOpen===r.dataset.sgrank?null:r.dataset.sgrank;renderStockRank(el)});
+ boardRestoreScroll(el,'stockrank');
+}
+
 function openStockNpc(){
  let el=$('officePanel');
  if(!el){el=document.createElement('div');el.id='officePanel';document.body.appendChild(el)}
@@ -1464,6 +1604,8 @@ function bindStockRows(el){
   const i=favs.findIndex(f=>f.code===code);
   if(i>=0)favs.splice(i,1);else favs.push({code,name});
   wallet.stockFavsAt=Date.now();saveWallet();sfx('click');openStockPanelRefresh(el)});
+ el.querySelectorAll('[data-buy]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();
+  openTradeDialog('buy',b.dataset.buy,b.dataset.name,parseFloat(b.dataset.price)||0,0)});
  el.querySelectorAll('.stkRow[data-code]').forEach(r=>r.onclick=()=>{
   stockSel=r.dataset.code;drawStockChart(stockSel)});
 }
@@ -3764,7 +3906,7 @@ function boardSaveScroll(el){const sc=el&&el.querySelector('.boardScroll');
 function boardRestoreScroll(el,key){boardViewKey=key;const sc=el.querySelector('.boardScroll');
  if(!sc)return;const top=boardScrollMap[key]||0;sc.scrollTop=top;
  requestAnimationFrame(()=>{if(boardViewKey===key&&sc.isConnected)sc.scrollTop=top})}
-async function openLeaderboard(){
+async function openLeaderboard(tab){boardTab=tab==='stock'?'stock':'casino';
  boardViewKey=null;for(const k in boardScrollMap)delete boardScrollMap[k];boardDetailKey=null;
  let el=$('boardPanel');
  if(!el){el=document.createElement('div');el.id='boardPanel';document.body.appendChild(el)}
@@ -3773,7 +3915,7 @@ async function openLeaderboard(){
   +'<button class="wardCloseX" id="boardCloseX" aria-label="關閉">✕</button></div></div>';
  $('boardCloseX').onclick=closeLeaderboard;
  await fetchHostProfiles(); // iPad登錄名字在主機，開榜先抓最新
- renderLeaderboard(el);
+ if(boardTab==='stock')renderStockRank(el,true);else renderLeaderboard(el);
  clearInterval(boardTimer);
  if(!el._boardTouchBound){el._boardTouchBound=true;
   el.addEventListener('touchstart',()=>{boardTouching=true},{passive:true});
@@ -3782,7 +3924,7 @@ async function openLeaderboard(){
  boardTimer=setInterval(()=>{if(!el.classList.contains('on')){clearInterval(boardTimer);return}
   if(boardTouching)return; // 正在捲動看名片，這次先不刷新
   if(document.activeElement&&document.activeElement.id==='renameIn')return; // v2.9.4 打改名時不刷新洗掉
-  if(boardDetailKey)renderBoardDetail(el);else renderLeaderboard(el)},5000); // 即時更新（明細開著就更新明細）
+  if(boardTab==='stock')renderStockRank(el);else if(boardDetailKey)renderBoardDetail(el);else renderLeaderboard(el)},5000); // 即時更新（明細開著就更新明細）
 }
 function closeLeaderboard(){const el=$('boardPanel');if(el)el.classList.remove('on');clearInterval(boardTimer);boardDetailKey=null}
 function renderLeaderboard(el){
@@ -3816,6 +3958,7 @@ function renderLeaderboard(el){
  el.innerHTML='<div class="boardCard">'+ledFrameHTML()+'<div class="boardHead"><div class="promptTitle">🏆 排行榜'
   +'<small>錢最多前 10 名・共 '+d.all.length+' 位玩家（真人＋AI）・點名字看明細</small></div>'
   +'<button class="wardCloseX" id="boardCloseX" aria-label="關閉">✕</button></div>'
+  +boardTabsHTML()
   +'<div class="boardScroll"><div class="boardList">'+rows+'</div>'+realSection
   +(prize&&!claimed?'<button class="btn primary sitBtn" id="boardClaim">🎁 領每週結算獎金 '+fmt(prize)+'</button>':'')
   +(prize&&claimed?'<div class="promptNote">✅ 上週結算獎金 '+fmt(claimed)+' 已領取入帳</div>':'')
@@ -3829,6 +3972,7 @@ function renderLeaderboard(el){
   +'<button class="btn primary sitBtn" id="cloudUrlSave">儲存雲端網址並同步</button></div>'
   +'</div><div class="wardFoot"><button class="btn primary sitBtn" id="boardClose">關閉</button></div></div>';
  $('boardClose').onclick=closeLeaderboard;$('boardCloseX').onclick=closeLeaderboard;
+ bindBoardTabs(el);
  const cb=$('boardClaim');if(cb)cb.onclick=()=>{claimWeeklyPrize();renderLeaderboard(el)};
  const cs=$('cloudUrlSave');if(cs)cs.onclick=()=>{setCloudUrl($('cloudUrlIn').value);setTimeout(()=>renderLeaderboard(el),900)};
  el.querySelectorAll('[data-board-name]').forEach(r=>r.onclick=()=>{
