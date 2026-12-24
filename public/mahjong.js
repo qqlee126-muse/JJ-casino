@@ -184,8 +184,9 @@ function drawPhase(p){
  M.msg=NAMES[p]+' 摸牌'+(p===0?'，點牌再點一次打出':'');
  render();
  if(isWin(M.players[p].hand,M.players[p].melds.length)){
-  if(mjIsHuman(p))return mjPromptFor(p,[{label:'🀄 自摸！',fn:()=>endRound(p,t,true)},
-   {label:'過（不胡）',fn:()=>mjHumanDiscardPhase(p)}]);
+  if(mjIsHuman(p)){M.msg='🀄 摸到 '+tName(t)+' 可以自摸，要不要胡？';render();
+   return mjPromptFor(p,[{label:'要，胡！（自摸）',fn:()=>endRound(p,t,true)},
+   {label:'不要，繼續打',fn:()=>mjHumanDiscardPhase(p)}])}
   return announce(NAMES[p]+' 自摸！',t,()=>endRound(p,t,true))}
  if(mjIsHuman(p))mjHumanDiscardPhase(p);else later(()=>aiDiscard(p),750)}
 function kongOptions(p){const P=M.players[p],c=counts(P.hand),opts=[];
@@ -204,8 +205,9 @@ function doKong(p,opt){
   if(M.wall.length<=16)return endRound(-1,null,false);
   const t=drawTile(p);M.drawn=t;M.drawnTile=t;M.drawnFor=p;sortHand(p);render();
   if(isWin(P.hand,P.melds.length)){
-   if(mjIsHuman(p))return mjPromptFor(p,[{label:'🀄 槓上自摸！',fn:()=>endRound(p,t,true)},
-    {label:'過',fn:()=>mjHumanDiscardPhase(p)}]);
+   if(mjIsHuman(p)){M.msg='🀄 槓上摸到 '+tName(t)+' 可以自摸，要不要胡？';render();
+    return mjPromptFor(p,[{label:'要，胡！（槓上自摸）',fn:()=>endRound(p,t,true)},
+    {label:'不要，繼續打',fn:()=>mjHumanDiscardPhase(p)}])}
    return announce(NAMES[p]+' 槓上自摸！',t,()=>endRound(p,t,true))}
   if(mjIsHuman(p))mjHumanDiscardPhase(p);else later(()=>aiDiscard(p),700)})}
 function humanDiscardPhase(){mjHumanDiscardPhase(0)}
@@ -289,32 +291,38 @@ function claims(from,t,skipWin){
  skipWin=skipWin||[];
  for(let k=1;k<4;k++){const p=(from+k)%4;if(skipWin.includes(p))continue;
   const o=claimOptions(p,from,t);
-  if(o.win){if(mjIsHuman(p))return mjClaimPrompt(p,from,t,[
-    {label:'🀄 胡！'+tName(t),fn:()=>{M.players[p].hand.push(t);endRound(p,t,false,from)}},
-    {label:'過',fn:()=>claims(from,t,skipWin.concat(p))}]);
+  if(o.win){if(mjIsHuman(p)){M.msg='🀄 '+NAMES[from]+' 打 '+tName(t)+'，你可以胡，要不要胡？';
+    return mjClaimPrompt(p,from,t,[
+    {label:'要，胡！'+tName(t),fn:()=>{M.players[p].hand.push(t);endRound(p,t,false,from)}},
+    {label:'不要，繼續打',fn:()=>claims(from,t,skipWin.concat(p))}])}
    M.players[p].hand.push(t);return announce(NAMES[p]+' 胡！',t,()=>endRound(p,t,false,from))}}
  claimsNoWin(from,t)}
-function claimsNoWin(from,t,passed){
- // 碰/槓優先於吃；真人過碰後，下家能吃的照樣要問吃（v2.7.4 修：以前過碰直接跳下一家摸牌，吃被跳過）
- passed=passed||[];
- for(let k=1;k<4;k++){const p=(from+k)%4;if(passed.includes(p))continue;
-  const o=claimOptions(p,from,t);
-  if(o.pong||o.kong){
-   if(mjIsHuman(p)){const acts=[];
-    if(o.kong)acts.push({label:'槓 '+tName(t),fn:()=>takeMeld(p,from,t,'kong')});
-    if(o.pong)acts.push({label:'碰 '+tName(t),fn:()=>takeMeld(p,from,t,'pong')});
-    const co=claimOptions(p,from,t);
-    if(co.chow)co.chow.forEach(([x,y])=>acts.push(
-     {label:'吃 '+tName(x)+tName(y),fn:()=>takeMeld(p,from,t,'chow',[x,y])}));
-    acts.push({label:'過',fn:()=>claimsNoWin(from,t,passed.concat(p))});
-    return mjClaimPrompt(p,from,t,acts)}
-   if(aiWantsPong(p,t))return takeMeld(p,from,t,o.kong?'kong':'pong')}}
- // 吃（下家）；剛剛過碰的就是下家本人時不再重問（他已經說過了）
+function claimsNoWin(from,t,passed,stage){
+ // v2.9.40 詢問優先順序：胡（claims）> 槓 > 碰 > 吃，依序詢問、不要同時跳
+ passed=passed||[];stage=stage||'kong';
+ if(stage==='kong'){
+  for(let k=1;k<4;k++){const p=(from+k)%4;if(passed.includes(p))continue;
+   const o=claimOptions(p,from,t);
+   if(o.kong){
+    if(mjIsHuman(p))return mjClaimPrompt(p,from,t,[
+     {label:'槓 '+tName(t),fn:()=>takeMeld(p,from,t,'kong')},
+     {label:'過（不槓）',fn:()=>claimsNoWin(from,t,passed.concat(p),'kong')}]);
+    if(aiWantsPong(p,t))return takeMeld(p,from,t,'kong')}}
+  return claimsNoWin(from,t,[],'pong')}
+ if(stage==='pong'){
+  for(let k=1;k<4;k++){const p=(from+k)%4;if(passed.includes(p))continue;
+   const o=claimOptions(p,from,t);
+   if(o.pong){
+    if(mjIsHuman(p))return mjClaimPrompt(p,from,t,[
+     {label:'碰 '+tName(t),fn:()=>takeMeld(p,from,t,'pong')},
+     {label:'過（不碰）',fn:()=>claimsNoWin(from,t,passed.concat(p),'pong')}]);
+    if(aiWantsPong(p,t))return takeMeld(p,from,t,'pong')}}
+  return claimsNoWin(from,t,[],'chow')}
  const p=(from+1)%4,o=claimOptions(p,from,t);
- if(o.chow&&!passed.includes(p)){
+ if(o.chow){
   if(mjIsHuman(p)){const acts=o.chow.map(([x,y])=>(
    {label:'吃 '+tName(x)+tName(y),fn:()=>takeMeld(p,from,t,'chow',[x,y])}));
-   acts.push({label:'過',fn:()=>nextTurn(from)});return mjClaimPrompt(p,from,t,acts)}
+   acts.push({label:'過（不吃）',fn:()=>nextTurn(from)});return mjClaimPrompt(p,from,t,acts)}
   const chowCombo=aiWantsChow(p,t,o.chow);if(chowCombo)return takeMeld(p,from,t,'chow',chowCombo)}
  nextTurn(from)}
 function aiWantsPong(p,t){
@@ -356,8 +364,9 @@ function takeMeld(p,from,t,type,combo){
    if(M.wall.length<=16)return endRound(-1,null,false);
    const d=drawTile(p);M.drawn=d;M.drawnTile=d;M.drawnFor=p;sortHand(p);render();
    if(isWin(P.hand,P.melds.length)){
-    if(mjIsHuman(p))return mjPromptFor(p,[{label:'🀄 槓上自摸！',fn:()=>endRound(p,d,true)},
-     {label:'過',fn:()=>mjHumanDiscardPhase(p)}]);
+    if(mjIsHuman(p)){M.msg='🀄 槓上摸到 '+tName(d)+' 可以自摸，要不要胡？';render();
+     return mjPromptFor(p,[{label:'要，胡！（槓上自摸）',fn:()=>endRound(p,d,true)},
+     {label:'不要，繼續打',fn:()=>mjHumanDiscardPhase(p)}])}
     return announce(NAMES[p]+' 槓上自摸！',d,()=>endRound(p,d,true))}
    if(mjIsHuman(p))mjHumanDiscardPhase(p);else later(()=>aiDiscard(p),700)});
   return announce(NAMES[p]+' 碰！',t,()=>{if(mjIsHuman(p))mjHumanDiscardPhase(p);else aiDiscard(p)});
@@ -452,13 +461,14 @@ function mjPin(n){
   return '<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="'+r+'" fill="none" stroke="'+c+'" stroke-width="'+(r*.34)+'"/>'
   +'<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="'+(r*.52)+'" fill="none" stroke="'+c2+'" stroke-width="'+(r*.22)+'"/>'
   +'<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="'+(r*.2)+'" fill="#c02718"/>'}).join('')}
-function mjBamboo(x,y,h,color){
- const w=h*.52;
- return '<g><path d="M'+(x-w/2)+' '+(y-h/2+3)+' Q'+x+' '+(y-h/2-3)+' '+(x+w/2)+' '+(y-h/2+3)
- +' L'+(x+w/2)+' '+(y+h/2-2)+' Q'+x+' '+(y+h/2+2)+' '+(x-w/2)+' '+(y+h/2-2)+' Z" fill="'+color+'"/>'
- +'<rect x="'+(x-w/2)+'" y="'+(y-1.6)+'" width="'+w+'" height="2.2" fill="#fff8e6"/>'
- +'<circle cx="'+x+'" cy="'+(y-h*.24)+'" r="'+(w*.13)+'" fill="#fff8e6"/>'
- +'<circle cx="'+x+'" cy="'+(y+h*.24)+'" r="'+(w*.13)+'" fill="#fff8e6"/></g>'}
+function mjBamboo(x,y,h,color){ // v2.9.39 竹節條：窄身＋竹節＋葉尖，一眼數得出來
+ const w=Math.max(5,h*.34);
+ return '<g><path d="M'+x+' '+(y-h/2-2)+' Q'+(x+w*.62)+' '+(y-h/2+2)+' '+(x+w/2)+' '+(y-h/2+6)
+ +' L'+(x+w/2)+' '+(y+h/2-3)+' Q'+x+' '+(y+h/2+1)+' '+(x-w/2)+' '+(y+h/2-3)
+ +' L'+(x-w/2)+' '+(y-h/2+6)+' Q'+(x-w*.62)+' '+(y-h/2+2)+' '+x+' '+(y-h/2-2)+' Z" fill="'+color+'"/>'
+ +'<rect x="'+(x-w/2-1)+'" y="'+(y-h*.18-1.4)+'" width="'+(w+2)+'" height="2.8" rx="1.2" fill="#fff8e6"/>'
+ +'<rect x="'+(x-w/2-1)+'" y="'+(y+h*.18-1.4)+'" width="'+(w+2)+'" height="2.8" rx="1.2" fill="#fff8e6"/>'
+ +'<rect x="'+(x-1.1)+'" y="'+(y-h/2+4)+'" width="2.2" height="'+(h-8)+'" fill="#ffffff" opacity=".35"/></g>'}
 function mjSou(n){
  if(n===1)return '<g><path d="M14 66 Q8 44 22 30 Q16 52 24 62 Z" fill="#1456c0"/>'
   +'<path d="M20 70 Q14 50 28 36 Q24 58 30 66 Z" fill="#12805a"/>'
@@ -469,11 +479,17 @@ function mjSou(n){
   +'<path d="M50 28 L59 31 L50 35 Z" fill="#e8a020"/><circle cx="44" cy="27" r="2.2" fill="#222"/>'
   +'<path d="M34 64 L32 74 M40 63 L41 74" stroke="#c02718" stroke-width="2.4" stroke-linecap="round"/>'
   +'<path d="M26 76 Q38 71 50 76" stroke="#12805a" stroke-width="3" fill="none" stroke-linecap="round"/></g>';
- const pos=n===7?[[30,15],[19,38],[41,38],[19,54],[41,54],[19,70],[41,70]]:MJ_POS[n];
- const h=n<=3?32:n<=5?27:n===6?22:n===7?19:18;
- return pos.map(function(pt,i){
-  const c=(n===5&&i===2)||(n===7&&i===0)?'#c02718':(i%2?'#1456c0':'#12805a');
-  return mjBamboo(pt[0],pt[1],h,c)}).join('')}
+ // v2.9.39 條子標準排法明顯區分：四條四角大、六條三橫兩排、八條兩直四排、九條三三
+ const L={
+  2:{p:[[30,22,'#1456c0'],[30,62,'#12805a']],h:34},
+  3:{p:[[30,18,'#c02718'],[18,58,'#1456c0'],[42,58,'#12805a']],h:30},
+  4:{p:[[17,22,'#12805a'],[43,22,'#1456c0'],[17,62,'#1456c0'],[43,62,'#12805a']],h:32},
+  5:{p:[[16,20,'#12805a'],[44,20,'#1456c0'],[30,42,'#c02718'],[16,64,'#1456c0'],[44,64,'#12805a']],h:28},
+  6:{p:[[14,26,'#12805a'],[30,26,'#12805a'],[46,26,'#12805a'],[14,60,'#1456c0'],[30,60,'#c02718'],[46,60,'#1456c0']],h:30},
+  7:{p:[[30,13,'#c02718'],[14,40,'#12805a'],[30,40,'#12805a'],[46,40,'#12805a'],[14,68,'#1456c0'],[30,68,'#1456c0'],[46,68,'#1456c0']],h:24},
+  8:{p:[[18,13,'#12805a'],[42,13,'#12805a'],[18,33,'#1456c0'],[42,33,'#1456c0'],[18,53,'#12805a'],[42,53,'#12805a'],[18,72,'#c02718'],[42,72,'#c02718']],h:18},
+  9:{p:[[14,18,'#12805a'],[30,18,'#12805a'],[46,18,'#12805a'],[14,42,'#c02718'],[30,42,'#c02718'],[46,42,'#c02718'],[14,66,'#1456c0'],[30,66,'#1456c0'],[46,66,'#1456c0']],h:22}}[n];
+ return L.p.map(function(pt){return mjBamboo(pt[0],pt[1],L.h,pt[2])}).join('')}
 function mjFace(t){
  let inner='';
  if(t<9)inner=mjText(NUM[t],30,35,34,'#173a8f')+mjText('萬',30,71,32,'#c02718');
@@ -546,14 +562,17 @@ function render(){
  const P=M.players;
  let waitHtml='';
  if(!M.over&&P[0].hand.length%3===1){const w=waits(P[0].hand,P[0].melds.length);
-  if(w.length)waitHtml='<div class="mjWait">🎯 聽牌：'+w.map(tName).join('、')+'</div>'}
+  if(w.length){const sig=P[0].hand.join(',')+'|'+P[0].melds.length;
+   // v2.9.39 聽牌先詢問，點了才顯示；手牌變了重新問
+   if(M._waitShownSig===sig)waitHtml='<div class="mjWait">🎯 聽牌：'+w.map(tName).join('、')+'</div>';
+   else waitHtml='<button class="btn mjWaitAsk" id="mjWaitAsk">🎯 你聽牌了，要看聽什麼嗎？</button>'}}
  const claim=M.claimInfo;
  const last=M.lastDiscard;
  const relName=p=>p===0?'你':(p===3?'上家':p===1?'下家':'對家');
  const claimHtml=(M.prompt&&claim)?'<div class="mjClaimBox"><div class="mjClaimTxt">'
   +relName(claim.from)+' <b>'+NAMES[claim.from]+'</b> 打出</div>'
   +tileHTML(claim.tile,'big mjClaimTile')
-  +'<div class="mjClaimTxt"><b>'+tName(claim.tile)+'</b><small>要吃／碰／胡嗎？</small></div></div>':'';
+  + '<div class="mjClaimTxt"><b>'+tName(claim.tile)+'</b><small>'+(M.prompt.some(a=>/胡/.test(a.label))?'你可以胡，要不要胡？':'要吃／碰嗎？')+'</small></div></div>':'';
  const lastHtml=(!claimHtml&&last&&!M.over)?'<div class="mjLastBox"><span>'+relName(last.p)+'打出</span>'
   +tileHTML(last.tile,'small mjLastTile')+'<b>'+tName(last.tile)+'</b></div>':'';
  const maxDisc=Math.max.apply(null,P.map(x=>x.discards.length));
@@ -595,6 +614,8 @@ function render(){
   if(!M.prompt)return;const a=M.prompt[+b.dataset.i];M.prompt=null;
   if(MJGUEST.active){window.__MP.intent({type:'prompt',game:'mahjong',idx:+b.dataset.i,promptSeq:M._promptSeq});render();return}
   if(a)a.fn()});
+ const wa=document.getElementById('mjWaitAsk');
+ if(wa)wa.onclick=()=>{M._waitShownSig=M.players[0].hand.join(',')+'|'+M.players[0].melds.length;render()};
  const nx=document.getElementById('mjNext');
  if(nx)nx.onclick=()=>{
   if(MJGUEST.active){window.__MP.intent({type:'again',game:'mahjong'});return}
