@@ -114,7 +114,7 @@ function mpGuestOpen(game){
 function mpGuestClose(msgText){
  if(PKGUEST.game==='texas'&&txSession){ // 德州離桌退籌碼（照最後快照）
   var back=TX&&TX.players?TX.players[0].chips+((TX.stage&&TX.stage!=='idle'&&!TX.over)?TX.players[0].bet:0):0;
-  var net=back-txSession.buyin;txSession=null;
+  var net=back-txSession.buyin;var _adj=txRateAdjust(back,net);back=_adj[0];net=_adj[1];txSession=null;
   if(window.__walletCredit)window.__walletCredit(back,'德州離桌退回籌碼 '+txFmt(back),'♠️ 德州撲克結算');
   if(window.__recordStat)window.__recordStat('德州撲克',net);
   txClearSaved();
@@ -1419,7 +1419,7 @@ function txRecoverSaved(){
  if(!sv||typeof sv.chips!=='number')return;
  var back=sv.chips+((!sv.folded&&!sv.over&&sv.stage&&sv.stage!=='idle')?(sv.total||0):0);
  back=Math.max(0,Math.round(back));
- var net=back-(sv.buyin||0);
+ var net=back-(sv.buyin||0);var _a2=txRateAdjust(back,net);back=_a2[0];net=_a2[1];
  window.__walletCredit(back,'德州未結算籌碼退回 '+txFmt(back)+'（買入 '+txFmt(sv.buyin||0)+'，淨 '+(net>=0?'+':'−')+Math.abs(net)+'）','♠️ 德州撲克結算');
  if(window.__recordStat)window.__recordStat('德州撲克',net);
 }
@@ -1432,11 +1432,15 @@ if(typeof window!=='undefined'){
 }
 function txTier(){var b=txSession?txSession.tier:((window.__wallet&&window.__wallet.buyin)||5000);return [5000,20000,50000].includes(b)?b:5000}
 function txBlind(){return txTier()/100} /* 大盲：5000→50、20000→200、50000→500 */
+function txRateAdjust(back,net){ /* v2.9.33 德州倍率：贏錢照倍率，退回籌碼跟著加減 */
+ var rate=window.__payoutRateFor?window.__payoutRateFor('德州撲克'):1;
+ if(net>0&&rate!==1){var adj=Math.round(net*rate)-net;back+=adj;net+=adj}
+ return [back,net]}
 function txFmt(n){return Math.round(n).toLocaleString('en-US')}
 function txCashOut(){ /* 離桌：剩餘籌碼退回錢包，只退一次 */
  if(!txSession)return;
  var back=TX&&TX.players?TX.players[0].chips+((TX.stage&&TX.stage!=='idle'&&!TX.over)?TX.players[0].bet:0):0;
- var net=back-txSession.buyin;
+ var net=back-txSession.buyin;var _a3=txRateAdjust(back,net);back=_a3[0];net=_a3[1];
  txSession=null;
  if(window.__walletCredit)window.__walletCredit(back,
   '德州離桌退回籌碼 '+txFmt(back)+'（買入 '+txFmt(back-net)+'，淨 '+(net>=0?'+':'−')+Math.abs(net)+'）','♠️ 德州撲克結算');

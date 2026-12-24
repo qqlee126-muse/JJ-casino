@@ -266,17 +266,51 @@ function grantRecord(c,amount){return {id:c.id,amount:amount==null?c.amount:amou
 // target 型補回只補到目標金額；一般充值照金額加
 function creditAdd(c,balance){return c.target?Math.max(0,Math.min(c.amount,c.target-Math.round(balance))):c.amount}
 const isPlaceholder = pl => pl && Math.round(pl.balance) === 50000 && !pl.stats;
+/* v2.9.34 防作弊：假帳號清除名單，雲端/本機快取合併都擋掉，不准復活 */
+const BANNED_NAMES=new Set(['proof-9f3a','proof-repair-1']);
+const isBanned=name=>BANNED_NAMES.has(norm(name));
+function purgeBanned(){let changed=false;
+  Object.keys(db.players||{}).forEach(k=>{if(BANNED_NAMES.has(k)){delete db.players[k];changed=true}});
+  if(Array.isArray(db.records)){const n=db.records.length;
+    db.records=db.records.filter(e=>{const nm=e&&(e.profileName||(e.players||[])[0]);
+      return !(e&&e.gameId==='casino-profile'&&nm&&isBanned(nm))});
+    if(db.records.length!==n)changed=true}
+  for(const [id,e] of presenceMap)if(isBanned(e.name))presenceMap.delete(id);
+  if(changed)saveDb(); return changed}
+/* v2.9.34 金額合理上限：起始$50,000＋結算紀錄淨贏＋一次性充值/管理員調整＋$200,000寬限
+   （週獎金/免費補滿等無結算紀錄的入帳）。單次上傳跳升超過上限且無結算紀錄支持→夾住。
+   只有 J爸 管理員改金幣能直接設金額（/api/admin-coins 已驗 token）。 */
+const BALANCE_SLACK=200000;
+function statsNet(stats){const g=stats&&stats.games;if(!g||typeof g!=='object')return 0;
+  return Object.values(g).reduce((a,x)=>a+(Number(x&&x.net)||0),0)}
+function plausibleCap(name,stats,credits){
+  let cap=50000+Math.max(0,statsNet(stats))+BALANCE_SLACK;
+  creditsFor(name).forEach(c=>cap+=c.amount);
+  (credits||[]).forEach(g=>{if(g&&g.admin&&g.amount>0)cap+=Math.round(g.amount)});
+  return cap}
+function clampBalance(name,balance,stats,old,opts){
+  balance=Math.max(0,Math.round(balance));
+  const baseline=opts&&typeof opts.baseline==='number'?opts.baseline:null;
+  if(!old||isPlaceholder(old)){
+    if(baseline!=null)return Math.min(balance,Math.max(plausibleCap(name,stats,old&&old.credits),baseline+BALANCE_SLACK));
+    return Math.min(balance,plausibleCap(name,stats,old&&old.credits));}
+  const netDelta=statsNet(stats)-statsNet(old.stats);
+  const unclaimedAdmin=(old.credits||[]).filter(g=>g&&g.admin&&g.amount>0&&!(opts&&opts.incomingCredits||[]).includes(g.id))
+    .reduce((a,g)=>a+Math.round(g.amount),0);
+  const allow=Math.max(BALANCE_SLACK,netDelta+BALANCE_SLACK)+unclaimedAdmin;
+  return Math.min(balance,Math.max(0,Math.round(old.balance))+allow)}
 // v2.9.32 管理員調整過的帳號，舊 target 補回憑證作廢，不准把調低的錢又補回目標
 const adminSupersedes=(credits,c)=>!!(c.target&&(credits||[]).some(g=>g&&g.admin));
-function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
+function upsertPlayer(p, authToken, opts) { // 回 true 或拒絕原因字串
   if (!p || !p.name || typeof p.balance !== 'number' || !isFinite(p.balance)) return 'bad';
   const k = norm(p.name), old = db.players[k];
+  if (isBanned(p.name)) return 'banned'; // v2.9.34 假帳號不准復活
   if (old && old.pwHash && !tokenOk(p.name, authToken)) return 'unauthorized'; // v2.9.5 有密碼就要 token
   const ts = p.ts || Date.now();
   // v2.9.10 充值憑證：保留已領紀錄；雲端已加過、但上傳的本機還沒領（舊版/未套用）
   // → 上傳金額是未含充值的本機金額，伺服器補上充值再存，不能被蓋回未充值金額
   const incomingCredits=creditIds(p.credits);
-  let balance=p.balance;
+  let balance=clampBalance(p.name,p.balance,p.stats,old,Object.assign({},opts,{incomingCredits:creditIds(p.credits)})); // v2.9.34 異常跳升夾住
   const credits=Array.isArray(old&&old.credits)?old.credits.slice():[];
   credits.filter(g=>g&&g.admin&&!incomingCredits.includes(g.id))
     .forEach(g=>{balance+=Math.round(g.amount||0)}); // v2.9.32 管理員調整未領：舊金額上傳補上差額，不蓋掉調整
@@ -400,7 +434,7 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
   // ---- API ----
-  if (p === '/api/leaderboard') {
+  if (p === '/api/leaderboard') { purgeBanned();
     const players = publicPlayers().sort((a, b) => b.balance - a.balance);
     // v2.9.30 所有裝置同一份排行榜：雲端時間(算AI同一桶)+主管倍率+AI對戰帳本都以雲端為準
     return sendJson(res, { ok: true, players, updatedAt: Date.now(), serverTime: Date.now(),
@@ -412,17 +446,18 @@ const server = http.createServer(async (req, res) => {
     const requester = String(body.requester || '').trim().slice(0, 24);
     if (!name || typeof body.balance !== 'number' || !isFinite(body.balance))
       return sendJson(res, { ok:false, error:'bad' }, 400);
+    if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403); // v2.9.34
     // 要有登入身分（自己或任何已登入真人，爸爸手機可幫兒子/朋友補傳）
     const reqRec = db.players[norm(requester)];
-    if (!requester || (reqRec && reqRec.pwHash && !tokenOk(requester, body.authToken)))
-      return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    if (!requester || !reqRec || isBanned(requester) || (reqRec.pwHash && !tokenOk(requester, body.authToken)))
+      return sendJson(res, { ok:false, error:'unauthorized' }, 401); // v2.9.34 補傳者必須是已登入真人
     if (isPlaceholder({balance:body.balance, stats:body.stats||null}))
       return sendJson(res, { ok:false, error:'placeholder-incoming' }, 400); // 佔位不准修復別人
     const k = norm(name), old = db.players[k];
     if (old && !isPlaceholder(old)) // 雲端已有真紀錄：不覆蓋（防舊快取蓋掉別人新金額）
       return sendJson(res, { ok:true, repaired:false, reason:'cloud-real', player:publicPlayer(old) });
     const incomingCredits = creditIds(body.credits);
-    let balance = Math.max(0, Math.round(body.balance));
+    let balance = clampBalance(name, body.balance, body.stats, old); // v2.9.34 補傳金額也要合理
     const credits = Array.isArray(old && old.credits) ? old.credits.slice() : [];
     creditsFor(name).filter(c=>!adminSupersedes(credits,c)).forEach(c=>{
       const serverClaimed = credits.some(g=>g.id===c.id);
@@ -478,6 +513,7 @@ const server = http.createServer(async (req, res) => {
     const name = String(body.name || '').trim().slice(0, 24);
     const pw = String(body.password || '');
     if (!name) return sendJson(res, { ok:false, error:'no-name' }, 400);
+    if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403); // v2.9.34
     if (pw.length < 4) return sendJson(res, { ok:false, error:'password-too-short' }, 400);
     const k = norm(name); let rec = db.players[k]; let isNew = false, justSet = false;
     // v2.9.9 本機真錢包快照：雲端被部署清空時用本機金額/外觀/紀錄重建，不先建50000佔位
@@ -487,8 +523,8 @@ const server = http.createServer(async (req, res) => {
     if (!rec) { // 新玩家：建帳號＋設密碼；有本機快照就照本機，否則起始 50000
       const h = hashPw(pw);
       rec = db.players[k] = { name, skin:(loc && loc.skin) || 'jj',
-        balance: loc ? Math.max(0, Math.round(loc.balance)) : 50000,
-        stats: loc ? (loc.stats || null) : null, stockFavs:(loc&&loc.stockFavs)||[], stockFavsAt:(loc&&loc.stockFavsAt)||0, stockPhone:!!(loc&&loc.stockPhone), stockPhoneAt:(loc&&loc.stockPhoneAt)||0,
+        balance: 50000, // v2.9.34 新帳號起始只能$50,000，本機快照不准自帶金額
+        stats: null, stockFavs:(loc&&loc.stockFavs)||[], stockFavsAt:(loc&&loc.stockFavsAt)||0, stockPhone:!!(loc&&loc.stockPhone), stockPhoneAt:(loc&&loc.stockPhoneAt)||0,
         ts:Date.now(), pwHash:h.hash, pwSalt:h.salt };
       isNew = true; saveDb(); broadcast();
     } else if (!rec.pwHash) { // 舊玩家還沒密碼：這次登入設定
@@ -497,8 +533,8 @@ const server = http.createServer(async (req, res) => {
     } else if (!verifyPw(pw, rec)) {
       return sendJson(res, { ok:false, error:'wrong-password' }, 401);
     }
-    if (loc && isPlaceholder(rec)) { // 佔位帳號已先建好：密碼驗過後用本機真錢包修復
-      rec.balance = Math.max(0, Math.round(loc.balance));
+    if (loc && isPlaceholder(rec) && !isNew) { // 佔位帳號已先建好：密碼驗過後用本機真錢包修復（金額夾合理上限）
+      rec.balance = clampBalance(name, loc.balance, loc.stats, rec);
       rec.stats = loc.stats || null; if (loc.skin) rec.skin = loc.skin;
       if (loc.stockPhone) { rec.stockPhone = true; rec.stockPhoneAt = Math.max(loc.stockPhoneAt||0, rec.stockPhoneAt||0); }
       if (Array.isArray(loc.stockFavs) && loc.stockFavs.length && (loc.stockFavsAt||0) >= (rec.stockFavsAt||0)) { rec.stockFavs = loc.stockFavs; rec.stockFavsAt = loc.stockFavsAt||0; }
@@ -535,12 +571,13 @@ const server = http.createServer(async (req, res) => {
     const body = await readBody(req);
     // v2.9.4 名片改名：刪舊名再寫新名，排行榜馬上換、不重複
     if (body.renamedFrom && norm(body.renamedFrom) !== norm(body.name)) {
+      if (isBanned(body.name)) return sendJson(res, { ok:false, error:'banned' }, 403);
       const oldRec = db.players[norm(body.renamedFrom)];
       if (oldRec && oldRec.pwHash && !tokenOk(body.renamedFrom, body.authToken))
         return sendJson(res, { ok:false, error:'unauthorized' }, 401);
       const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt, credits:oldRec.credits, stockFavs:oldRec.stockFavs, stockFavsAt:oldRec.stockFavsAt, stockPhone:oldRec.stockPhone, stockPhoneAt:oldRec.stockPhoneAt } : {};
       delete db.players[norm(body.renamedFrom)];
-      const ok = upsertPlayer(body, body.authToken) === true;
+      const ok = upsertPlayer(body, body.authToken, {baseline: oldRec ? oldRec.balance : undefined}) === true;
       if (ok && carry.pwHash) { const nr=db.players[norm(body.name)];
         nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt;
         if(carry.credits&&!(nr.credits&&nr.credits.length))nr.credits=carry.credits;
@@ -660,6 +697,7 @@ const server = http.createServer(async (req, res) => {
     const pid=String(body.presenceId||'').slice(0,64);
     const name=String(body.name||'').trim().slice(0,24);
     if(!pid||!name)return sendJson(res,{ok:false,error:'bad'},400);
+    if(isBanned(name))return sendJson(res,{ok:false,error:'banned'},403);
     if(!tokenOk(name,body.authToken))return sendJson(res,{ok:false,error:'unauthorized'},401);
     if(body.gone)presenceMap.delete(pid);
     else{const num=(v,lo,hi)=>{v=Number(v);return isFinite(v)?Math.max(lo,Math.min(hi,Math.round(v))):undefined};
@@ -689,7 +727,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.32' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.34' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -769,4 +807,4 @@ const server = http.createServer(async (req, res) => {
     res.end(data);
   });
 });
-loadDb().then(() => server.listen(PORT, () => console.log('JJ casino cloud on :' + PORT)));
+loadDb().then(() => { purgeBanned(); server.listen(PORT, () => console.log('JJ casino cloud on :' + PORT)); });

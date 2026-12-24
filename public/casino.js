@@ -27,6 +27,9 @@ window.__payoutRateFor=rateForGame;
 
 /* ---------- 錢包（每人進賭城 50000，依名字存檔：離開存下來、再進來恢復） ---------- */
 function normName(n){return String(n||'').trim().toLowerCase()||'玩家1'}
+/* v2.9.34 假帳號清除名單：本機快取/主機紀錄/雲端合併都擋掉，不准復活 */
+const BANNED_NAMES=new Set(['proof-9f3a','proof-repair-1']);
+const isBannedName=n=>BANNED_NAMES.has(normName(n));
 /* v2.9.9 錢包合併原則：本機有紀錄/待同步的錢包，永遠不能被雲端缺資料、
    $50,000 新帳號佔位、或舊 timestamp 覆蓋；雲端真的較新（別台玩過）才帶回來。 */
 function isPlaceholderWallet(balance,stats){return Math.round(balance)===50000&&!stats}
@@ -3309,7 +3312,7 @@ async function cloudSyncNow(force){
  try{
   const r=await(await fetch(base+'/api/leaderboard')).json();
   if(!r||!r.ok||!Array.isArray(r.players))throw new Error('bad');
-  cloudProfilesCache=r.players;cloudOnline=true;
+  cloudProfilesCache=r.players.filter(e=>e&&!isBannedName(e.name));cloudOnline=true;
   if(r.serverTime)cloudTimeOffset=r.serverTime-Date.now(); // v2.9.30 AI同一桶
   if(r.payoutRates&&RATE_DEFS.some(d=>r.payoutRates[d[0]]!=null&&normRates(r.payoutRates)[d[0]]!==payoutRates[d[0]])){
    payoutRates=normRates(r.payoutRates);rateDraft=null;savePayoutRates();
@@ -3398,7 +3401,7 @@ async function repairKnownRealsToCloud(base,cloudPlayers){
   const cloudBy={};(cloudPlayers||[]).forEach(e=>cloudBy[normName(e.name||'')]=e);
   const cand={};
   const consider=(name,skin,balance,stats,ts,credits)=>{
-   if(!name||typeof balance!=='number'||normName(name)===normName(curName))return;
+   if(!name||typeof balance!=='number'||normName(name)===normName(curName)||isBannedName(name))return;
    if(isPlaceholderWallet(balance,stats))return; // 佔位不修復別人
    const k=normName(name),old=cand[k];
    if(!old||(ts||0)>=(old.ts||0))cand[k]={name,skin:skin||'jj',balance:Math.round(balance),
@@ -3444,6 +3447,8 @@ window.__cloud={base:cloudBase,set:setCloudUrl,sync:()=>cloudSyncNow(true),get o
    雲端清空或久未同步也合併顯示標「離線」，重新上線自動更新金額 */
 let knownReals={};
 try{knownReals=JSON.parse(localStorage.getItem('casinoKnownRealsV1')||'{}')||{}}catch(e){knownReals={}}
+BANNED_NAMES.forEach(k=>delete knownReals[k]); // v2.9.34 本機快取假帳號清掉
+try{localStorage.setItem('casinoKnownRealsV1',JSON.stringify(knownReals))}catch(e){}
 let _knownSaveAt=0;
 function saveKnownReals(map){
  const now=Date.now();if(now-_knownSaveAt<4000)return;_knownSaveAt=now;
@@ -3454,16 +3459,16 @@ function saveKnownReals(map){
   knownReals=out;localStorage.setItem('casinoKnownRealsV1',JSON.stringify(out))}catch(e){}}
 function realPlayers(){ // 手機本機名字＋主機上iPad登錄名字，合併去重
  const map={};
- Object.values(knownReals).forEach(e=>{if(!e||!e.name||typeof e.balance!=='number')return;
+ Object.values(knownReals).forEach(e=>{if(!e||!e.name||typeof e.balance!=='number'||isBannedName(e.name))return;
   map[normName(e.name)]={name:e.name,skin:e.skin||'jj',balance:Math.round(e.balance),
    ai:false,ts:e.ts||0,stats:e.stats||null,online:false}});
- hostProfilesCache.forEach(e=>{const n=e.profileName||(e.players&&e.players[0])||'玩家';
+ hostProfilesCache.forEach(e=>{const n=e.profileName||(e.players&&e.players[0])||'玩家';if(isBannedName(n))return;
   map[normName(n)]={name:n,skin:e.skin||'jj',balance:Math.round(e.balance),ai:false,ts:e.ts||0,stats:e.stats||null}});
- cloudProfilesCache.forEach(e=>{const n=e.name||'玩家';const old=map[normName(n)];
+ cloudProfilesCache.forEach(e=>{const n=e.name||'玩家';if(isBannedName(n))return;const old=map[normName(n)];
   // v2.9.9 雲端50000佔位不蓋本機/主機真紀錄
   if(old&&isPlaceholderWallet(e.balance,e.stats)&&!isPlaceholderWallet(old.balance,old.stats))return;
   if(!old||(e.ts||0)>=(old.ts||0))map[normName(n)]={name:n,skin:e.skin||'jj',balance:Math.round(e.balance),ai:false,ts:e.ts||0,stats:e.stats||null}});
- Object.keys(profiles).forEach(k=>{const p=profiles[k];if(!p||typeof p.balance!=='number')return;
+ Object.keys(profiles).forEach(k=>{const p=profiles[k];if(!p||typeof p.balance!=='number'||isBannedName(p.name||k))return;
   const n=p.name||k,old=map[k];
   if(!old||p.pendingSync||(p.updatedAt||0)>=(old.ts||0)
      ||(isPlaceholderWallet(old.balance,old.stats)&&hasRealWallet(p)))
