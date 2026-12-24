@@ -1,0 +1,161 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>逢甲大學 · 3D 校園衛星實景版（預覽）</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:#0e1620}
+#c{position:fixed;inset:0;touch-action:none}
+.card{position:fixed;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);color:#17303f}
+#title{top:14px;left:14px;padding:12px 16px;max-width:min(78vw,360px)}
+#title small{letter-spacing:.18em;color:#8a5a44;font-weight:700;font-size:10px}
+#title h1{margin:2px 0;font-size:20px}
+#title p{margin:0;font-size:12px;color:#5b7180}
+#bar{top:14px;right:14px;padding:8px;display:flex;gap:6px}
+#bar button{border:0;border-radius:9px;padding:9px 13px;font-size:14px;font-weight:700;background:#e8eef2;color:#33505f;cursor:pointer}
+#bar button.on{background:#16697a;color:#fff}
+#info{left:14px;bottom:14px;padding:12px 16px;max-width:min(84vw,340px);display:none}
+#info b{font-size:17px}#info div{font-size:13px;color:#48606e;margin-top:3px;line-height:1.55}
+#legend{right:14px;bottom:14px;padding:10px 13px;font-size:12px;display:none;line-height:1.9}
+#legend i{display:inline-block;width:13px;height:13px;border-radius:3px;margin-right:7px;vertical-align:-2px}
+#joy{position:fixed;left:22px;bottom:26px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.65);backdrop-filter:blur(4px);touch-action:none;z-index:4}
+#joy:before,#joy:after{content:"";position:absolute;background:rgba(255,255,255,.35)}
+#joy:before{left:50%;top:8px;bottom:8px;width:1px}#joy:after{top:50%;left:8px;right:8px;height:1px}
+#knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(22,105,122,.88);border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
+#info{left:160px}
+#attr{position:fixed;right:8px;bottom:2px;font-size:10px;color:rgba(255,255,255,.85);text-shadow:0 1px 3px #000}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;background:linear-gradient(#7fb2d9,#cfe4ef);z-index:5}
+@media(max-width:640px){#title h1{font-size:16px}#bar{top:auto;bottom:64px;right:10px}#legend{bottom:118px}}
+</style></head><body>
+<div id="c"></div><div id="load">衛星圖載入中…</div>
+<div class="card" id="title"><small>FENG CHIA UNIVERSITY</small><h1>逢甲大學 · 校園導覽</h1><p>衛星實景版預覽｜左下搖桿移動、拖曳畫面轉視角、雙指縮放、點建築看資料</p></div>
+<div class="card" id="bar"><button id="mReal" class="on">🛰 實景</button><button id="mSdg">⚡ 用電 SDG 7</button></div>
+<div class="card" id="info"></div><div id="joy"><div id="knob">✥</div></div>
+<div class="card" id="legend"><b>大樓年用電（114 年）</b><br></div>
+<div id="attr">衛星圖 © Esri, Maxar, Earthstar Geographics｜建築輪廓 © OpenStreetMap contributors</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js"></script>
+<script>
+const DATA={"B": [{"n": "人言大樓", "p": [[194.82, -39.04], [251.41, -40.02], [251.81, -16.54], [248.32, -16.48], [223.51, -16.05], [219.61, -15.98], [197.1, -15.6], [195.22, -15.56], [194.82, -39.04]], "h": 39.6, "f": 12, "a": [223.32, -27.79], "c": "985947"}, {"n": "圖書館", "p": [[223.35, 64.0], [276.03, 63.52], [276.56, 120.43], [224.02, 121.16], [223.85, 106.06], [223.74, 96.42], [223.35, 64.0]], "h": 19.6, "f": 4, "a": [249.97, 92.27], "c": "c2b9ad"}, {"n": "工學館", "p": [[102.57, -2.6], [183.31, -6.21], [186.63, 43.96], [104.55, 48.25], [103.37, 21.93], [102.57, -2.6]], "h": 18.85, "f": 5, "a": [144.34, 21.24], "c": "c6af94"}, {"n": "行政二館", "p": [[99.31, 96.34], [138.43, 95.61], [139.44, 130.28], [126.39, 130.53], [126.81, 143.16], [111.75, 143.48], [111.25, 130.83], [99.97, 131.04], [99.31, 96.34]], "h": 15.2, "f": 4, "a": [119.22, 116.51], "c": "989182"}, {"n": "行政大樓", "p": [[22.76, 97.1], [47.14, 96.53], [84.35, 95.64], [84.82, 115.28], [23.23, 116.73], [22.76, 97.1]], "h": 11.55, "f": 3, "a": [53.79, 106.19], "c": "e0d7c9"}, {"n": "忠勤樓", "p": [[84.64, 6.94], [85.07, 50.02], [16.5, 51.47], [15.68, 8.03], [34.49, 7.49], [84.64, 6.94]], "h": 29.8, "f": 8, "a": [50.41, 29.04], "c": "d3d0c9"}, {"n": "學思樓", "p": [[74.6, -251.57], [74.72, -243.95], [74.79, -234.9], [74.82, -230.98], [57.52, -230.51], [50.26, -230.14], [28.21, -229.38], [28.96, -207.59], [39.18, -207.94], [39.54, -197.72], [39.57, -196.77], [18.49, -196.05], [17.32, -230.54], [13.4, -230.4], [12.73, -250.48], [74.6, -251.57]], "h": 33.45, "f": 9, "a": [39.02, -232.42], "c": "918e89"}, {"n": "土木水利館", "p": [[16.16, -182.6], [59.68, -182.24], [59.32, -187.96], [70.83, -187.61], [72.63, -157.92], [62.91, -158.28], [31.27, -158.28], [31.99, -150.77], [22.63, -150.41], [23.0, -156.85], [16.88, -156.85], [16.16, -182.6]], "h": 18.75, "f": 5, "a": [44.14, -170.12], "c": "d0c6b5"}, {"n": "理學大樓", "p": [[84.5, -177.24], [97.09, -179.02], [99.6, -180.45], [103.56, -185.81], [108.95, -189.03], [172.97, -188.31], [173.69, -182.95], [174.41, -174.02], [138.8, -173.3], [140.0, -146.39], [91.33, -146.48], [90.97, -157.57], [85.17, -157.58], [84.5, -177.24]], "h": 15.2, "f": 4, "a": [122.89, -169.53], "c": "e4d4b9"}, {"n": "天主教立德中心", "p": [[166.58, -164.3], [143.74, -163.54], [143.51, -170.3], [176.69, -171.41], [177.57, -145.33], [167.24, -144.98], [166.58, -164.3]], "h": 4.25, "f": 1, "a": [165.8, -161.51], "c": "d9c8bc"}, {"n": "文華創意中心", "p": [[5.74, -143.81], [1.93, -253.41], [7.62, -253.61], [11.44, -144.01], [5.74, -143.81]], "h": 11.55, "f": 3, "a": [6.68, -198.69], "c": "aaa59d"}, {"n": "建築館", "p": [[15.68, 8.03], [15.0, -12.88], [14.76, -37.88], [34.22, -37.91], [34.23, -15.61], [34.49, 7.49], [15.68, 8.03]], "h": 15.2, "f": 4, "a": [24.67, -15.19], "c": "bbb3a3"}, {"n": "語文大樓", "p": [[34.22, -37.91], [82.57, -38.21], [82.81, -16.04], [34.23, -15.61], [34.22, -37.91]], "h": 15.2, "f": 4, "a": [58.43, -26.93], "c": "c4b69e"}, {"n": "育樂館", "p": [[13.94, -127.0], [69.83, -129.22], [70.68, -108.42], [71.84, -77.07], [72.88, -53.62], [41.99, -52.39], [16.99, -51.39], [13.94, -127.0]], "h": 16, "f": 3, "a": [43.39, -90.32], "c": "a2a39b"}, {"n": "人文社會館", "p": [[261.08, -44.13], [309.94, -45.42], [310.04, -41.72], [315.9, -41.88], [316.27, -28.02], [310.93, -27.88], [311.0, -25.3], [285.28, -24.62], [261.62, -23.99], [261.08, -44.13]], "h": 16.2, "f": 4, "a": [287.89, -34.71], "c": "a46552"}, {"n": "電子通訊館", "p": [[315.66, -44.06], [364.74, -45.77], [365.47, -25.31], [354.12, -24.91], [353.94, -29.83], [326.75, -28.89], [326.89, -24.62], [316.36, -24.26], [316.27, -28.02], [315.9, -41.88], [315.66, -44.06]], "h": 18.85, "f": 5, "a": [340.78, -35.97], "c": "b38773"}, {"n": "資訊電機館", "p": [[262.51, 4.14], [313.27, 3.21], [313.48, 14.6], [323.42, 14.41], [323.29, 6.32], [325.17, 3.08], [327.56, 0.47], [330.32, -1.28], [333.95, -2.4], [338.56, -1.82], [342.21, -0.3], [344.6, 1.84], [345.83, 4.96], [345.77, 1.11], [366.1, 0.8], [366.7, 39.84], [267.26, 41.36], [267.11, 31.05], [262.99, 30.14], [262.79, 19.23], [262.51, 4.14]], "h": 18.85, "f": 5, "a": [315.85, 21.61], "c": "b7a287"}, {"n": "體育館", "p": [[183.31, -255.49], [195.0, -257.1], [204.01, -258.04], [214.79, -259.29], [221.3, -259.61], [228.85, -259.85], [243.15, -260.06], [250.55, -259.92], [255.22, -260.1], [258.64, -260.15], [266.0, -260.03], [275.51, -259.85], [284.23, -259.94], [284.39, -234.15], [280.0, -229.98], [272.7, -228.94], [270.28, -228.73], [272.41, -226.07], [273.05, -222.88], [273.59, -220.82], [272.57, -217.65], [271.37, -215.2], [268.65, -212.01], [264.83, -209.81], [262.95, -207.51], [258.45, -206.11], [252.76, -205.52], [245.76, -207.18], [221.75, -204.98], [191.57, -205.86], [185.01, -207.6], [180.51, -209.09], [177.12, -216.37], [177.26, -228.08], [177.66, -241.26], [179.37, -251.34], [183.31, -255.49]], "h": 24.9, "f": 6, "a": [229.12, -233.51], "c": "a3afb4"}, {"n": "i-Hub 智慧創新港", "p": [[321.51, -267.0], [363.23, -266.63], [363.59, -245.53], [349.2, -246.25], [349.2, -255.91], [321.51, -256.27], [321.51, -267.0]], "h": 11.55, "f": 3, "a": [345.8, -258.88], "c": "afaaa4"}, {"n": "第一招待所", "p": [[122.6, -32.32], [140.03, -32.98], [140.6, -18.42], [123.16, -17.75], [122.6, -32.32]], "h": 3.55, "f": 1, "a": [131.6, -25.37], "c": "bfa389"}, {"n": "丘逢甲紀念館", "p": [[146.78, 124.75], [210.64, 123.22], [211.3, 150.69], [147.44, 152.21], [146.78, 124.75]], "h": 20.25, "f": 5, "a": [179.04, 137.72], "c": "a3805c"}, {"n": "科學與航太館", "p": [[228.41, 138.02], [235.58, 137.79], [235.33, 130.0], [243.79, 129.73], [243.96, 135.38], [297.77, 133.68], [298.19, 147.0], [228.77, 149.19], [228.41, 138.02]], "h": 30.8, "f": 8, "a": [262.59, 141.07], "c": "d6d2cb"}, {"n": "商學大樓", "p": [[304.97, 116.75], [308.52, 116.59], [346.6, 114.74], [363.17, 113.93], [363.74, 125.49], [367.97, 125.28], [368.86, 143.51], [300.01, 146.85], [299.23, 130.84], [305.65, 130.53], [304.97, 116.75]], "h": 37.25, "f": 10, "a": [334.35, 130.86], "c": "deddd5"}, {"n": "西門警衛室", "p": [[5.06, 81.33], [9.42, 81.36], [9.38, 84.91], [13.79, 85.09], [13.83, 89.28], [5.02, 89.11], [5.06, 81.33]], "h": 4.25, "f": 1, "a": [8.77, 85.92], "c": "a28b7f"}, {"n": "學思園涼亭", "p": [[75.1, -213.38], [83.4, -213.45], [83.45, -207.63], [75.16, -207.56], [75.1, -213.38]], "h": 3.65, "f": 1, "a": [79.28, -210.51], "c": "494c4c"}, {"n": "體育場看台", "p": [[230.32, -103.86], [324.94, -104.93], [325.09, -91.14], [297.01, -90.82], [297.08, -85.37], [261.04, -84.98], [260.95, -92.86], [230.45, -92.52], [230.32, -103.86]], "h": 6, "f": null, "a": [279.57, -96.49], "c": "999890"}, {"n": "共善樓", "p": [[517.27, -2.23], [447.44, 29.38], [379.1, 37.81], [443.29, -0.29], [381.42, -30.85], [381.84, -49.07], [464.66, -21.48], [482.51, -49.65], [523.8, -50.2], [517.27, -2.23]], "h": 17.15, "f": 2, "a": [458.27, -11.03], "c": "80766a"}, {"n": "共善樓", "p": [[423.0, 40.28], [426.41, 38.43], [518.01, 45.16], [517.39, 71.85], [439.51, 57.15], [422.95, 42.31], [423.0, 40.28]], "h": 17.15, "f": 2, "a": [476.79, 52.93], "c": "80766a"}, {"n": "共善樓", "p": [[381.03, 39.94], [410.63, 48.92], [428.18, 63.35], [380.2, 59.3], [381.03, 39.94]], "h": 17.15, "f": 2, "a": [398.74, 53.42], "c": "80766a"}, {"n": "車庫", "p": [[75.0, 147.5], [75.0, 156.5], [55.0, 156.5], [55.0, 147.5], [75.0, 147.5]], "h": 4.25, "f": 1, "a": [65.0, 152.0], "c": "b4a99f"}, {"n": "校警隊", "p": [[119.5, 145.5], [119.5, 154.5], [90.5, 154.5], [90.5, 145.5], [119.5, 145.5]], "h": 4.25, "f": 1, "a": [105.0, 150.0], "c": "b4a99f"}], "vals": {"人言大樓": 1644000.0, "工學館": 864000.0, "忠勤樓": 1134000.0, "丘逢甲紀念館": 490000.0, "行政大樓": 264000.0, "行政二館": 199000.0, "資訊電機館": 1437000.0, "商學大樓": 1191000.0, "圖書館": 1135000.0, "科學與航太館": 894000.0, "土木水利館": 373000.0, "體育館": 1159000.0, "學思樓": 1781000.0, "育樂館": 259000.0, "人文社會館": 122000.0, "電子通訊館": 272000.0, "i-Hub 智慧創新港": 243000.0, "語文大樓": 213000.0, "理學大樓": 815000.0, "文華創意中心": 96000.0, "共善樓": null}, "breaks": [200000, 500000, 1000000, 1500000], "colors": ["#fbe7a6", "#f6bf62", "#e98a3c", "#cc5530", "#8f2a22"]};
+// 本地座標: x=東(公尺), y=南(公尺); 原版換算 lon=120.6465+x/101620, lat=24.1795-y/110760
+const LON0=120.6465,LAT0=24.1795,EX={x0:-110,x1:610,y0:-340,y1:220};
+const lonOf=x=>LON0+x/101620, latOf=y=>LAT0-y/110760;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x9fc6e2);scene.fog=new THREE.Fog(0xbcd6e8,900,2600);
+const cam=new THREE.PerspectiveCamera(42,1,.5,4000);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));
+ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFSoftShadowMap;
+document.getElementById('c').appendChild(ren.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8aa583,.95));
+const sun=new THREE.DirectionalLight(0xfff2dd,1.55);sun.position.set(-260,420,180);sun.castShadow=true;
+Object.assign(sun.shadow.camera,{left:-420,right:420,top:420,bottom:-420,far:1400});sun.shadow.mapSize.set(2048,2048);
+sun.target.position.set(250,0,-60);scene.add(sun,sun.target);
+// ---- 衛星地面: Esri World Imagery 圖磚拼接 ----
+function merc(lon,lat,z){const n=2**z;return[(lon+180)/360*n,(1-Math.log(Math.tan(lat*Math.PI/180)+1/Math.cos(lat*Math.PI/180))/Math.PI)/2*n]}
+async function ground(){
+ const z=19,[tx0,ty0]=merc(lonOf(EX.x0),latOf(EX.y0),z),[tx1,ty1]=merc(lonOf(EX.x1),latOf(EX.y1),z);
+ const x0=Math.floor(tx0),x1=Math.floor(tx1),y0=Math.floor(ty0),y1=Math.floor(ty1);
+ const cv=document.createElement('canvas');cv.width=(x1-x0+1)*256;cv.height=(y1-y0+1)*256;
+ const g=cv.getContext('2d');let done=0,total=(x1-x0+1)*(y1-y0+1);
+ await Promise.all([...Array(x1-x0+1)].flatMap((_,i)=>[...Array(y1-y0+1)].map((_,j)=>new Promise(res=>{
+   const im=new Image();im.crossOrigin='anonymous';
+   im.onload=()=>{g.drawImage(im,i*256,j*256);done++;res()};
+   im.onerror=()=>{done++;res()};
+   im.src=`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y0+j}/${x0+i}`;
+ }))));
+ const tex=new THREE.CanvasTexture(cv);tex.anisotropy=8;tex.encoding=THREE.sRGBEncoding;
+ // 圖磚範圍換回本地公尺
+ const lonA=(x0/2**z)*360-180,lonB=((x1+1)/2**z)*360-180;
+ const latA=Math.atan(Math.sinh(Math.PI*(1-2*y0/2**z)))*180/Math.PI,latB=Math.atan(Math.sinh(Math.PI*(1-2*(y1+1)/2**z)))*180/Math.PI;
+ const mx0=(lonA-LON0)*101620,mx1=(lonB-LON0)*101620,my0=(LAT0-latA)*110760,my1=(LAT0-latB)*110760;
+ const geo=new THREE.PlaneGeometry(mx1-mx0,my1-my0);geo.rotateX(-Math.PI/2);
+ const mesh=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({map:tex}));
+ mesh.position.set((mx0+mx1)/2,0,(my0+my1)/2);mesh.receiveShadow=true;scene.add(mesh);
+ document.getElementById('load').style.display='none';
+}
+// ---- 建築 ----
+function wallTex(base,glass){
+ const cv=document.createElement('canvas');cv.width=cv.height=256;const g=cv.getContext('2d');
+ g.fillStyle=base;g.fillRect(0,0,256,256);
+ for(let r=0;r<6;r++)for(let c=0;c<6;c++){
+   const x=10+c*42,y=12+r*42;
+   const gr=g.createLinearGradient(x,y,x+30,y+28);gr.addColorStop(0,glass);gr.addColorStop(.5,'#9fc3d4');gr.addColorStop(1,glass);
+   g.fillStyle=gr;g.fillRect(x,y,30,28);g.strokeStyle='rgba(60,60,60,.55)';g.strokeRect(x,y,30,28);
+ }
+ g.fillStyle='rgba(0,0,0,.16)';for(let r=0;r<=6;r++)g.fillRect(0,r*42+4,256,3);
+ const t=new THREE.CanvasTexture(cv);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/16,1/16);t.encoding=THREE.sRGBEncoding;return t;
+}
+const palettes=[['#cfc4b2','#39525e'],['#b9b3a6','#2f4854'],['#c8b39a','#3d5560'],['#aeb6b4','#33505c'],['#c2a58c','#40565e'],['#d5d0c4','#37505c']];
+const roofs=[0x6e6a63,0x7a6a5c,0x5f6a6e,0x86776a,0x707880];
+const meshes=[];
+DATA.B.forEach((b,i)=>{
+ const sh=new THREE.Shape(b.p.map(([x,y])=>new THREE.Vector2(x,-y)));
+ const geo=new THREE.ExtrudeGeometry(sh,{depth:b.h,bevelEnabled:false});geo.rotateX(-Math.PI/2);
+ const [base,glass]=palettes[i%palettes.length];
+ const wall=new THREE.MeshStandardMaterial({map:wallTex(base,glass),roughness:.85});
+ const roof=new THREE.MeshStandardMaterial({color:roofs[i%roofs.length],roughness:.95});
+ const m=new THREE.Mesh(geo,[roof,wall]);m.castShadow=m.receiveShadow=true;m.userData=b;
+ scene.add(m);meshes.push({m,wall,roof,b});
+});
+function sdgColor(name){const v=DATA.vals[name];if(v==null)return '#c9ced1';
+ let k=0;while(k<DATA.breaks.length&&v>=DATA.breaks[k])k++;return DATA.colors[k]}
+let mode='real';
+function setMode(md){mode=md;
+ document.getElementById('mReal').classList.toggle('on',md==='real');
+ document.getElementById('mSdg').classList.toggle('on',md==='sdg');
+ document.getElementById('legend').style.display=md==='sdg'?'block':'none';
+ for(const {wall,roof,b} of meshes){
+   if(md==='sdg'){const c=new THREE.Color(sdgColor(b.n));wall.map=null;wall.color.copy(c);roof.color.copy(c).multiplyScalar(.82)}
+   else{wall.color.set(0xffffff);wall.map=wall.userData.tex;roof.color.set(roof.userData.c)}
+   wall.needsUpdate=true;
+ }
+}
+meshes.forEach(({wall,roof})=>{wall.userData.tex=wall.map;roof.userData.c=roof.color.getHex()});
+const lg=document.getElementById('legend');
+['< 20 萬度','20–50 萬度','50–100 萬度','100–150 萬度','≥ 150 萬度','沒有對到電表'].forEach((t,i)=>{
+ lg.innerHTML+=`<i style="background:${i<5?DATA.colors[i]:'#c9ced1'}"></i>${t}<br>`});
+document.getElementById('mReal').onclick=()=>setMode('real');
+document.getElementById('mSdg').onclick=()=>setMode('sdg');
+// ---- 相機操作 ----
+let az=-.65,el=.55,dist=640,target=new THREE.Vector3(240,0,-55);
+function applyCam(){cam.position.set(target.x+dist*Math.cos(el)*Math.sin(az),dist*Math.sin(el),target.z+dist*Math.cos(el)*Math.cos(az));cam.lookAt(target)}
+function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize);resize();
+const ptrs=new Map();let moved=0,lastPinch=0;
+const elc=ren.domElement;
+elc.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,[e.clientX,e.clientY]);moved=0;elc.setPointerCapture(e.pointerId)});
+elc.addEventListener('pointermove',e=>{
+ if(!ptrs.has(e.pointerId))return;const [px,py]=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+ if(ptrs.size===1){az-=(e.clientX-px)*.005;el=Math.min(1.35,Math.max(.12,el+(e.clientY-py)*.004));moved+=Math.abs(e.clientX-px)+Math.abs(e.clientY-py)}
+ else if(ptrs.size===2){const p=[...ptrs.values()];const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
+   if(lastPinch)dist=Math.min(1600,Math.max(120,dist*lastPinch/d));lastPinch=d;moved+=5}
+});
+const up=e=>{if(ptrs.size===1&&moved<6)pick(e);ptrs.delete(e.pointerId);if(ptrs.size<2)lastPinch=0};
+elc.addEventListener('pointerup',up);elc.addEventListener('pointercancel',e=>ptrs.delete(e.pointerId));
+elc.addEventListener('wheel',e=>{e.preventDefault();dist=Math.min(1600,Math.max(120,dist*(e.deltaY>0?1.1:.9)))},{passive:false});
+const ray=new THREE.Raycaster();
+function pick(e){
+ ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1),cam);
+ const hit=ray.intersectObjects(meshes.map(o=>o.m))[0];const info=document.getElementById('info');
+ if(!hit){info.style.display='none';return}
+ const b=hit.object.userData,v=DATA.vals[b.n];
+ info.innerHTML=`<b>${b.n}</b><div>${b.f?'地上 '+b.f+' 層 · ':''}高約 ${b.h} 公尺<br>⚡ 114 年用電：${v==null?'沒有對到電表':Math.round(v/10000)+' 萬度'}</div>`;
+ info.style.display='block';
+ target.set(b.a?b.a[0]:240,0,b.a?b.a[1]:-55);
+}
+// 左下虛擬搖桿移動(依視角方向),拖曳畫面轉視角
+let joyVec=[0,0];const joy=document.getElementById('joy'),knob=document.getElementById('knob');let joyId=null;
+function joyMove(e){const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ let dx=e.clientX-cx,dy=e.clientY-cy;const d=Math.hypot(dx,dy),max=42;
+ if(d>max){dx*=max/d;dy*=max/d}knob.style.transform=`translate(${dx}px,${dy}px)`;joyVec=[dx/max,dy/max]}
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(joyId);joyMove(e);e.stopPropagation()});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyMove(e)});
+const joyUp=e=>{if(e.pointerId===joyId){joyId=null;joyVec=[0,0];knob.style.transform=''}};
+joy.addEventListener('pointerup',joyUp);joy.addEventListener('pointercancel',joyUp);
+addEventListener('keydown',e=>{const k={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]}[e.key];if(k)joyVec=k});
+addEventListener('keyup',()=>{if(joyId===null)joyVec=[0,0]});
+let lastT=performance.now();
+function stepJoy(now){const dt=Math.min(.05,(now-lastT)/1000);lastT=now;
+ if(joyVec[0]||joyVec[1]){const sp=(60+dist*.45)*dt;
+  // 畫面前方(搖桿上)=朝 target 視線方向的地面投影
+  const fx=-Math.sin(az),fz=-Math.cos(az),rx=-fz,rz=fx;
+  target.x=Math.max(-80,Math.min(590,target.x+(rx*joyVec[0]-fx*joyVec[1])*sp));
+  target.z=Math.max(-320,Math.min(200,target.z+(rz*joyVec[0]-fz*joyVec[1])*sp));}}
+ground();
+(function loop(now){requestAnimationFrame(loop);stepJoy(now||performance.now());applyCam();ren.render(scene,cam)})();
+</script></body></html>
