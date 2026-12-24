@@ -81,6 +81,11 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
  border:2px solid rgba(243,234,210,.45);background:rgba(10,18,12,.4);pointer-events:none;
  transform:translate(-50%,-50%);opacity:.55;transition:opacity .12s}
 #joy.on{opacity:1}
+body.pc #joy{display:none!important}
+.keytag{display:none;position:absolute;top:-8px;left:-8px;z-index:3;background:#111;color:#ffd98a;border:2px solid #ffd98a;border-radius:6px;font-size:14px;font-weight:800;padding:1px 6px;line-height:1.2}
+body.pc .keytag{display:block}
+#pcHint{display:none;position:absolute;left:50%;bottom:10px;transform:translateX(-50%);background:rgba(10,18,12,.72);color:#fff6e2;border:1px solid rgba(255,217,138,.7);border-radius:999px;padding:5px 14px;font-size:14px;pointer-events:none;white-space:nowrap}
+body.pc #pcHint{display:block}
 #joy.snap{transition:left .18s ease,top .18s ease,opacity .12s}
 #joyKnob{position:absolute;left:50%;top:50%;width:64px;height:64px;border-radius:50%;
  background:radial-gradient(circle at 35% 30%,#f7efdb,#b49b62);transform:translate(-50%,-50%);
@@ -610,14 +615,14 @@ button{touch-action:none}
   <div id="stats"></div>
   <div id="itemGrid"></div>
  </div>
- <div id="joy"><div id="joyKnob"></div></div>
+ <div id="joy"><div id="joyKnob"></div></div><div id="pcHint">滑鼠點哪走哪・點敵人攻擊・Q W E 招式・R 大招・滾輪縮放</div>
  <div id="skills">
   <button class="sbtn" id="shopBtn">商店</button>
   <button class="sbtn" id="recallBtn">回城</button>
-  <button class="sbtn" id="ultBtn">日本<small>第一兵 T</small><div class="cd hidden"></div></button>
-  <button class="sbtn" id="sk3">心眼<small>被動 R</small><div class="cd hidden"></div></button>
-  <button class="sbtn" id="sk2">牙突<small>E</small><div class="cd hidden"></div></button>
-  <button class="sbtn" id="sk1">真田<small>勇士 W</small><div class="cd hidden"></div></button>
+  <button class="sbtn" id="ultBtn"><span class="keytag">R</span>日本<small>第一兵 T</small><div class="cd hidden"></div></button>
+  <button class="sbtn" id="sk3"><span class="keytag">E</span>心眼<small>被動 R</small><div class="cd hidden"></div></button>
+  <button class="sbtn" id="sk2"><span class="keytag">W</span>牙突<small>E</small><div class="cd hidden"></div></button>
+  <button class="sbtn" id="sk1"><span class="keytag">Q</span>真田<small>勇士 W</small><div class="cd hidden"></div></button>
   <button class="sbtn" id="atkBtn">攻擊</button>
  </div>
 </div>
@@ -2841,6 +2846,10 @@ var NET={mode:"solo",ws:null,connected:false,peerPresent:false,hostPick:null,gue
  snapT:0,inputT:0,lastSnapAt:0,reconnectT:null,url:"",guestId:""};
 function isCoop(){return NET.mode==="host"||NET.mode==="guest";}
 var player=null,gameTime=0,waveTimer=0,kills=[0,0],joyVec={x:0,z:0},camShake=0;
+/* v2.9.29 電腦版操作:滑鼠點哪走哪+QWER,搖桿/WASD拿掉;手機iPad觸控照舊 */
+var IS_PC=!!(window.matchMedia&&matchMedia('(hover:hover) and (pointer:fine)').matches);
+var clickMove=null;
+function groundPointAt(x,y){try{var rc=new THREE.Raycaster();rc.setFromCamera(new THREE.Vector2(x/window.innerWidth*2-1,-(y/window.innerHeight)*2+1),camera);var t=-rc.ray.origin.y/rc.ray.direction.y;if(!(t>0))return null;var p=rc.ray.origin.clone().add(rc.ray.direction.clone().multiplyScalar(t));return{x:clamp(p.x,-WORLD,WORLD),z:clamp(p.z,-WORLD,WORLD)};}catch(e){return null;}}
 /* Default battle camera matches the minimap for BOTH factions:
    United (team/faction 0) spawns left-bottom and attacks toward
    right-top; Oda (team/faction 1) spawns right-top and attacks
@@ -3418,10 +3427,9 @@ function updatePlayerPanel(){
  var def=player.def,sk=heroSkills(def);
  document.querySelector("#panel .nm").textContent=def.name;
  document.querySelector("#panel img").src=avatarDataUrl(def);
- $("sk1").firstChild.textContent=sk[0].slice(0,2);
- $("sk2").firstChild.textContent=sk[1].slice(0,2);
- $("sk3").firstChild.textContent=sk[2].slice(0,2);
- $("ultBtn").firstChild.textContent=sk[3].slice(0,2);
+ [["sk1",0],["sk2",1],["sk3",2],["ultBtn",3]].forEach(function(pr){
+  var b=$(pr[0]);for(var ci=0;ci<b.childNodes.length;ci++)
+   if(b.childNodes[ci].nodeType===3){b.childNodes[ci].textContent=sk[pr[1]].slice(0,2);break;}});
  [["sk1","flame"],["sk2","sword"],["sk3","eye"],["ultBtn","sun"],["atkBtn","sword"]].forEach(function(pair){
   var b=$(pair[0]);b.style.backgroundImage="url("+skillIcon(pair[1])+")";
   b.style.backgroundSize="cover";b.style.backgroundPosition="center";});
@@ -5108,6 +5116,8 @@ function humanMove(h,joy,target,chase,dt){
   else if(cblock&&dist(h,cblock)<=cblock.range+1.2)
    releaseChase(h); /* do not chase into tower/castle range */
   else moveToward(h,target.x,target.z,dt,lstop*0.92);
+ }else if(h.isPlayer&&clickMove){
+  if(moveToward(h,clickMove.x,clickMove.z,dt,0.5))clickMove=null;
  }else h.moving=false;
  separate(h);
  var pb=h.team===0?BLUE_BASE:RED_BASE;
@@ -5233,7 +5243,7 @@ function update(dt){
  if(player.alive){
   if(Math.hypot(joyVec.x,joyVec.z)>0.3){lockChase=false;atkManual=false;}
   humanMove(player,joyVec,atkTarget,lockChase,dt);
-  autoAttack(player,joyVec,lockChase,dt);
+  autoAttack(player,clickMove?{x:1,z:0}:joyVec,lockChase,dt);
  }
  var _gh=heroes.filter(function(h){return h.human==="guest";})[0];
  if(_gh&&_gh.alive&&NET.guestInput){
@@ -5444,6 +5454,7 @@ function bindInput(){
     (not fixed bottom-left), drag from that origin, release hides it.
     Right half stays for buttons. HUD keeps priority; a second battlefield
     finger cancels the joystick and becomes pinch zoom / twist rotate. */
+ if(IS_PC)document.body.classList.add("pc");
  var joy=$("joy"),knob=$("joyKnob"),joyId=null,joyOrigin={x:0,y:0};
  var bfPtrs=new Map(),pinch0=null,glEl=$("gl");
  var EXCLUDE=["topBtns","shopBtn","confirmHome",
@@ -5516,6 +5527,16 @@ function bindInput(){
   if(state!=="run"||confirmHomeOpen)return;
   if(!$("shop").classList.contains("hidden"))return;
   if(hudHit(e.clientX,e.clientY))return; /* buttons/HUD first */
+  if(IS_PC&&e.pointerType==="mouse"){
+   var picked0=pickEnemyAt(e.clientX,e.clientY);
+   if(picked0){clickMove=null;setAtkTarget(picked0,true,true);
+    if(NET.mode==="guest")netAction({act:"target",ref:netRef(picked0)});}
+   else{var gp=groundPointAt(e.clientX,e.clientY);
+    if(gp){clickMove=gp;lockChase=false;atkManual=false;atkTarget=null;
+     spawnRingFx(gp.x,gp.z,1.1,0x7dff8a,0.45);}}
+   bfPtrs.set(e.pointerId,{x:e.clientX,y:e.clientY,mouse:true});
+   try{glEl.setPointerCapture(e.pointerId);}catch(err){}
+   e.preventDefault();return;}
   tapCand=bfPtrs.size===0?{id:e.pointerId,x:e.clientX,y:e.clientY,
    t:performance.now()}:null; /* second finger = pinch, never a tap */
   bfPtrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -5534,6 +5555,8 @@ function bindInput(){
   e.preventDefault();
  });
  glEl.addEventListener("pointermove",function(e){
+  if(IS_PC&&e.pointerType==="mouse"&&bfPtrs.has(e.pointerId)&&clickMove){
+   var gp2=groundPointAt(e.clientX,e.clientY);if(gp2)clickMove=gp2;}
   if(!bfPtrs.has(e.pointerId))return;
   bfPtrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pinch0&&bfPtrs.size>=2){
@@ -5564,6 +5587,7 @@ function bindInput(){
  }
  glEl.addEventListener("pointerup",bfPtrEnd);
  glEl.addEventListener("pointercancel",bfPtrEnd);
+ glEl.addEventListener("contextmenu",function(e){if(IS_PC)e.preventDefault();});
  glEl.addEventListener("wheel",function(e){
   if(state!=="run")return;e.preventDefault();
   camZoomT=clamp(camZoomT*Math.exp(e.deltaY*0.0012),0.72,4.2);
@@ -5600,14 +5624,17 @@ function bindInput(){
  var keys={};
  window.addEventListener("keydown",function(e){keys[e.key.toLowerCase()]=true;
   if(e.key===" "){e.preventDefault();playerAttack();}
-  if(e.key==="q")camYawT-=0.35;if(e.key==="e")camYawT+=0.35;
+  if(IS_PC){var _k=e.key.toLowerCase();
+   if(_k==="q")castSkill(0);else if(_k==="w")castSkill(1);
+   else if(_k==="e")castSkill(2);else if(_k==="r")castSkill(3);}
+  else{if(e.key==="q")camYawT-=0.35;if(e.key==="e")camYawT+=0.35;}
   if(e.key==="+"||e.key==="=")camZoomT=clamp(camZoomT*0.85,0.72,4.2);
   if(e.key==="-")camZoomT=clamp(camZoomT*1.18,0.72,4.2);
   if(e.key==="1")castSkill(0);if(e.key==="2")castSkill(1);
   if(e.key==="3")castSkill(2);if(e.key==="4")castSkill(3);});
  window.addEventListener("keyup",function(e){keys[e.key.toLowerCase()]=false;});
  var kbActive=false;
- setInterval(function(){if(joyId!==null)return;
+ setInterval(function(){if(IS_PC||joyId!==null)return;
   var x=(keys["d"]?1:0)-(keys["a"]?1:0),z=(keys["s"]?1:0)-(keys["w"]?1:0);
   if(x||z){var d=Math.sqrt(x*x+z*z),w2=joyToWorld(x/d,z/d);
    joyVec.x=w2.x;joyVec.z=w2.z;kbActive=true;}
@@ -6968,7 +6995,7 @@ window.__game={get state(){return state;},get player(){return player;},
  get towers(){return towers;},get bases(){return bases;},get kills(){return kills;},get projectiles(){return projectiles;},slashFx:function(){return effects.filter(function(e){return e.kind==="slash";}).map(function(e){return {style:e.style,weapon:e.weapon,face:e.face,x:e.mesh.position.x,z:e.mesh.position.z,y:e.mesh.position.y,arc:e.arc.material.color.getHex(),opacity:e.arc.material.opacity,arcVisible:e.arc.visible,forkVisible:e.forkL.visible,wedgeVisible:e.wedge.visible,delay:e.delay,visible:e.mesh.visible};});},spawnSlashFx:spawnSlashFx,spawnMuzzleFx:spawnMuzzleFx,weaponFxSpec:weaponFxSpec,projKindForWeapon:projKindForWeapon,get effects(){return effects;},updateEffects:updateEffects,guestProjs:function(){return _guestProj.map(function(g){return {kind:g.vis.kind,faction:g.vis.faction,visible:g.vis.group.visible,halo:g.vis.halo.material.color.getHex(),trail:g.vis.trail.material.color.getHex(),ring:g.vis.ring.visible,sector:g.vis.sector.visible,paper:g.vis.paper.visible,x:g.vis.group.position.x,z:g.vis.group.position.z};});},fireProjectile:fireProjectile,
  start:startGame,goHome:goHome,update:function(dt){update(dt);if(NET.mode==='host')netHostTick(dt);},enterGame:enterGame,castSkill:castSkill,playerAttack:playerAttack,autoAttack:autoAttack,autoTarget:autoTarget,
  spawnWave:spawnWave,buyItem:buyItem,sellItem:sellItem,sellPrice:sellPrice,canSell:canSell,itemCost:itemCost,items:function(){return ITEMS;},canBuy:canBuy,buyCost:buyCost,nearOwnBase:nearOwnBase,shopRange:SHOP_RANGE,aiBuy:aiBuy,dealDamage:dealDamage,endGame:endGame,
- setJoy:function(x,z){joyVec.x=x;joyVec.z=z;},
+ setJoy:function(x,z){joyVec.x=x;joyVec.z=z;},get isPC(){return IS_PC;},get clickMove(){return clickMove;},setClickMove:function(x,z){clickMove={x:x,z:z};},groundPointAt:groundPointAt,
  teleport:function(x,z){player.x=x;player.z=z;camTarget.x=x;camTarget.z=z;},
  giveGold:function(n){player.gold+=n;},selectHero:selectHero,randomHero:randomHero,get selectedIdx(){return selectedIdx;},
  get modelReady(){return !!window.__sceneReady;},get sceneReady(){return !!window.__sceneReady;},get mapBuilt(){return _mapBuilt;},get renderInfo(){return renderer?{ratio:renderer.getPixelRatio(),w:renderer.domElement.width,h:renderer.domElement.height,dpr:window.devicePixelRatio}:null;},

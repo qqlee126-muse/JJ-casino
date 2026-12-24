@@ -131,6 +131,20 @@ h1.title{font-size:min(12.5vh,96px);letter-spacing:.06em;font-weight:900;
   border:3px solid rgba(255,255,255,.75);box-shadow:0 8px 18px rgba(0,0,0,.45);
   transform:translate(-50%,-50%)}
 #joyBase .arr{position:absolute;color:rgba(255,255,255,.55);font-size:min(3.4vh,22px);font-weight:900}
+
+body.pc #joyZone,body.pc #btnPad{display:none!important}
+#btnKeys{display:none;position:absolute;left:16px;bottom:54px;z-index:5;border:none;cursor:pointer;background:linear-gradient(180deg,#5a6cff,#2c3bd6);color:#fff;font-weight:900;font-size:min(3vh,20px);padding:1.4vh 3vh;border-radius:14px;box-shadow:0 6px 0 #1a237e}
+body.pc #btnKeys{display:block}
+#keyScr{position:absolute;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,8,28,.88);color:#fff}
+#keyScr.on{display:flex}
+#keyScr h2{margin:0 0 1vh;font-size:min(5vh,34px);color:#ffe259}
+#keyList{display:grid;grid-template-columns:repeat(3,min(30vh,220px));gap:1.2vh}
+.keyRow{display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.35);border-radius:12px;padding:1.2vh 1.6vh;font-size:min(3vh,20px);font-weight:800;cursor:pointer;color:#fff}
+.keyRow b{background:#111;color:#ffd98a;border:2px solid #ffd98a;border-radius:8px;padding:.2vh 1.4vh;min-width:64px;text-align:center}
+.keyRow.wait{border-color:#ffe259;background:rgba(255,226,89,.25)}
+#pcHint2{display:none;position:absolute;left:50%;bottom:2vh;transform:translateX(-50%);background:rgba(0,0,0,.55);color:#fff;border-radius:999px;padding:.8vh 2.4vh;font-size:min(2.8vh,18px);font-weight:800;white-space:nowrap;z-index:5}
+body.pc #pcHint2{display:block}
+
 #btnPad{position:absolute;right:4vh;bottom:5vh;z-index:5;display:grid;
   grid-template-columns:repeat(2,min(19vh,128px));grid-template-rows:repeat(2,min(19vh,128px));gap:2.2vh}
 .abtn{border-radius:50%;border:3px solid rgba(255,255,255,.6);color:#fff;font-weight:900;
@@ -295,7 +309,7 @@ h1.title{font-size:min(12.5vh,96px);letter-spacing:.06em;font-weight:900;
     <div id="storyProg" style="font-size:min(2.8vh,18px);color:#e6d4ff;font-weight:800;margin-top:.6vh"></div>
     <div class="howto">左手搖桿移動・上推跳躍・往後推站防・下後蹲防・下推蹲下（蹲下按拳=蹲拳、按腳=掃堂腳）<br>
     右手四顆按鈕：小招／大招／拳／腳，大招集滿氣才能放！<br>站防擋不住蹲拳/掃堂腳，蹲防擋不住跳踢；一直格擋會消耗防禦值，歸零破防失衡！</div>
-    <button id="btnTraining">🥋 練習室</button>
+    <button id="btnTraining">🥋 練習室</button><button id="btnKeys">⌨ 按鍵設定</button>
     <div id="verBadge">v1.3.11</div>
     <div id="diag"></div>
   </div>
@@ -369,7 +383,7 @@ h1.title{font-size:min(12.5vh,96px);letter-spacing:.06em;font-weight:900;
       <span class="arr" style="right:5%;top:50%;transform:translateY(-50%)">▶</span>
       <div id="joyKnob"></div>
     </div></div>
-    <div id="btnPad">
+    <div id="pcHint2"></div><div id="btnPad">
       <button class="abtn" id="btnSmall">小招<small id="smallName"></small></button>
       <button class="abtn" id="btnUlt">大招<small id="ultPct">氣 0%</small></button>
       <button class="abtn" id="btnPunch">👊 拳</button>
@@ -389,6 +403,7 @@ h1.title{font-size:min(12.5vh,96px);letter-spacing:.06em;font-weight:900;
     </div>
   </div>
 </div>
+<div id="keyScr"><h2>⌨ 按鍵設定</h2><div style="margin-bottom:1.4vh">點一項，再按你要的新鍵（Esc 取消）</div><div id="keyList"></div><div style="display:flex;gap:2vh;margin-top:2vh"><button class="smallbtn ghost" id="btnKeyReset">恢復預設</button><button class="smallbtn" id="btnKeyClose">完成</button></div></div>
 <script id="core">
 'use strict';
 /* ===== 火材人大亂鬥 v1.3.11 核心模擬（純邏輯，可在 Node 測試） =====
@@ -1132,6 +1147,23 @@ var localInput={move:0,crouch:false,jump:false,jumpPow:0,acts:[]};
 var guestInput={move:0,crouch:false,jump:false,jumpPow:0,acts:[]};
 var particles=[], floaters=[], ultFx=null, ultKoFx=null, bannerT=0;
 var keys={};
+/* v2.9.29 電腦操作:WASD+空白拳,按鍵可改並記住;手機iPad觸控不變 */
+var IS_PC=!!(window.matchMedia&&matchMedia('(hover:hover) and (pointer:fine)').matches);
+var KEY_DEFS=[['left','左'],['right','右'],['jump','跳'],['crouch','蹲'],['punch','拳'],['kick','腳'],['small','小招'],['ult','大招'],['block','防禦']];
+var KEY_DEFAULT={left:'KeyA',right:'KeyD',jump:'KeyW',crouch:'KeyS',punch:'Space',kick:'KeyJ',small:'KeyK',ult:'KeyL',block:'ShiftLeft'};
+var KEYMAP=Object.assign({},KEY_DEFAULT);
+try{var _ks=JSON.parse(localStorage.getItem('stickmanKeys')||'null');if(_ks)KEY_DEFS.forEach(function(d){if(_ks[d[0]])KEYMAP[d[0]]=_ks[d[0]];});}catch(e){}
+function saveKeys(){try{localStorage.setItem('stickmanKeys',JSON.stringify(KEYMAP));}catch(e){}}
+function keyLabel(c){return c==='Space'?'空白':c.indexOf('Key')===0?c.slice(3):c.indexOf('Digit')===0?c.slice(5):c.replace('Left','').replace('Right','').replace('Arrow','');}
+function keyHeld(act){var c=KEYMAP[act];if(keys[c])return true;
+ if(c==='ShiftLeft'||c==='ShiftRight')return !!(keys['ShiftLeft']||keys['ShiftRight']);return false;}
+var keyWait=null;
+function renderKeyList(){var el=$('keyList');if(!el)return;el.innerHTML='';
+ KEY_DEFS.forEach(function(d){var b=document.createElement('button');b.className='keyRow'+(keyWait===d[0]?' wait':'');
+  b.innerHTML='<span>'+d[1]+'</span><b>'+(keyWait===d[0]?'按新鍵…':keyLabel(KEYMAP[d[0]]))+'</b>';
+  b.onclick=function(){keyWait=d[0];renderKeyList();};el.appendChild(b);});
+ var h=$('pcHint2');if(h)h.textContent=keyLabel(KEYMAP.left)+keyLabel(KEYMAP.right)+' 移動・'+keyLabel(KEYMAP.jump)+' 跳・'+keyLabel(KEYMAP.crouch)+' 蹲・'+keyLabel(KEYMAP.punch)+' 拳・'+keyLabel(KEYMAP.kick)+' 腳・'+keyLabel(KEYMAP.small)+' 小招・'+keyLabel(KEYMAP.ult)+' 大招・'+keyLabel(KEYMAP.block)+' 防禦';}
+
 function show(id){
   ['homeScr','lobbyScr','selectScr','fightScr','storyScr'].forEach(function(s){
     $(s).classList.toggle('on',s===id);});
@@ -3376,6 +3408,11 @@ function queueAct(a){
   else localInput.acts.push(a);
 }
 function bindControls(){
+  if(IS_PC)document.body.classList.add('pc');
+  renderKeyList();
+  var bk=$('btnKeys');if(bk)bk.onclick=function(){keyWait=null;renderKeyList();$('keyScr').classList.add('on');};
+  var bc=$('btnKeyClose');if(bc)bc.onclick=function(){keyWait=null;$('keyScr').classList.remove('on');};
+  var br=$('btnKeyReset');if(br)br.onclick=function(){KEYMAP=Object.assign({},KEY_DEFAULT);saveKeys();keyWait=null;renderKeyList();};
   var zone=$('joyZone'),base=$('joyBase');
   function joyDelta(e){
     /* 浮動原點：從拇指落點算位移，往上滑就跳，不受落點高低影響 */
@@ -3424,6 +3461,12 @@ function bindControls(){
     b.addEventListener('contextmenu',function(e){e.preventDefault();});
   });
   document.addEventListener('keydown',function(e){
+    if(keyWait){e.preventDefault();
+      if(e.key!=='Escape'){var code=e.code||e.key;
+        KEY_DEFS.forEach(function(d){if(d[0]!==keyWait&&KEYMAP[d[0]]===code)KEYMAP[d[0]]=KEYMAP[keyWait];});
+        KEYMAP[keyWait]=code;saveKeys();}
+      keyWait=null;renderKeyList();return;}
+    if($('keyScr').classList.contains('on'))return;
     if($('selectScr').classList.contains('on')){
       var kk=e.key.toLowerCase();
       if(kk==='arrowleft'||kk==='a')moveCursor(-1,0);
@@ -3434,22 +3477,27 @@ function bindControls(){
       else return;
       e.preventDefault();return;
     }
-    if(e.repeat)return;keys[e.key.toLowerCase()]=true;
-    var k=e.key.toLowerCase();
-    if(k==='j')queueAct('punch');else if(k==='k')queueAct('kick');
-    else if(k==='l')queueAct('small');else if(k===';')queueAct('ult');
-    else if(k==='w'||k==='arrowup')queueAct('jump');
+    keys[e.code||e.key]=true;keys[e.key.toLowerCase()]=true;
+    if(e.code==='Space')e.preventDefault();
+    if(!e.repeat){var code=e.code||e.key;
+      if(code===KEYMAP.punch)queueAct('punch');
+      else if(code===KEYMAP.kick)queueAct('kick');
+      else if(code===KEYMAP.small)queueAct('small');
+      else if(code===KEYMAP.ult)queueAct('ult');
+      else if(code===KEYMAP.jump||code==='ArrowUp')queueAct('jump');}
     syncKeys();
   });
   document.addEventListener('keyup',function(e){
-    keys[e.key.toLowerCase()]=false;syncKeys();});
+    keys[e.code||e.key]=false;keys[e.key.toLowerCase()]=false;syncKeys();});
   function syncKeys(){
-    var left=keys['a']||keys['arrowleft'],right=keys['d']||keys['arrowright'];
+    var left=keyHeld('left')||keys['ArrowLeft'],right=keyHeld('right')||keys['ArrowRight'];
     if(joyId===null){
       localInput.move=(left||right)?((right?1:0)-(left?1:0)):0;
-      localInput.crouch=!!(keys['s']||keys['arrowdown']);
-      localInput.jump=!!(keys['w']||keys['arrowup']);
+      localInput.crouch=!!(keyHeld('crouch')||keys['ArrowDown']);
+      localInput.jump=!!(keyHeld('jump')||keys['ArrowUp']);
       localInput.jumpPow=localInput.jump?1:0;
+      if(keyHeld('block')){var fc=(view&&view.f&&view.f[0])?view.f[0].facing:((match&&match.f[0])?match.f[0].facing:1);
+        localInput.move=-(fc||1);} /* 防禦=往後推站防,蹲+防禦=蹲防 */
     }
     sendInputState();
   }

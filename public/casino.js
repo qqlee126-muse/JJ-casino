@@ -372,8 +372,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2928'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2928'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2929'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2929'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -1000,7 +1000,7 @@ function pxPixelWindow(ctx,x,y,w,h,frame,glassTop,glassBot,drawInner){
  pxBlock(ctx,x-4,y-4,w+8,h+8,frame);
  pxR(ctx,x,y,w,h,glassBot);
  pxR(ctx,x,y,w,Math.floor(h*0.42),glassTop);
- ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip(); // v2.9.28 窗內全部裁切在窗框內
+ ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip(); // v2.9.29 窗內全部裁切在窗框內
  // 玻璃像素反光（階梯斜紋，不用平滑漸層）
  ctx.fillStyle='rgba(255,255,255,.34)';
  for(let i=0;i<7;i++)pxR(ctx,x+14+i*16,y+h-24-i*22,26,12,'rgba(255,255,255,.30)');
@@ -1245,7 +1245,7 @@ function drawStockRoom(ctx,time){
 }
 function drawStockRoof(ctx,time){ // v2.9.24 股票室門面：2.5D Q版像素（奶油牆/深綠柱/橘霓虹/70年代證券行）
  const o=STOCK,inside=inStock(player.x,player.y);
- ctx.save();ctx.beginPath();ctx.rect(o.x-64,o.y-200,o.w+128,o.h+240);ctx.clip(); // v2.9.28 門面整體裁切，室外只准門面框內
+ ctx.save();ctx.beginPath();ctx.rect(o.x-64,o.y-200,o.w+128,o.h+240);ctx.clip(); // v2.9.29 門面整體裁切，室外只准門面框內
  ctx.globalAlpha=inside?0.10:0.98;
  const x=o.x,y=o.y,w=o.w,h=o.h;
  if(!inside)fetchStockData(false);
@@ -1305,7 +1305,7 @@ function drawStockRoof(ctx,time){ // v2.9.24 股票室門面：2.5D Q版像素�
  for(let i=0;i<3;i++)pxR(ctx,dx+9+i*7,dy+50-i*12,12,7,'rgba(255,255,255,.55)');
  pxBlock(ctx,dx+4,dy+72,7,16,'#ffb84d');
  pxBlock(ctx,dx+8,dy-26,20,14,Math.floor(time*2)%2?'#ffb84d':'#ff8c1a');
- // v2.9.28 門邊直字整條拿掉（畫在門面外地板上，第三次溢出）
+ // v2.9.29 門邊直字整條拿掉（畫在門面外地板上，第三次溢出）
  // 綠毯（像素階梯透視）＋盆栽
  for(let i=0;i<4;i++)pxR(ctx,x+86-i*10,y+h-4+i*7,w-172+i*20,7,i%2?'#14532d':'#17663a');
  pxR(ctx,x+86,y+h-4,w-172,4,'#ffb84d');
