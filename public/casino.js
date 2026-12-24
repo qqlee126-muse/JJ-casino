@@ -4422,9 +4422,7 @@ let dice=null,diceBet=100;
 function diceFaceHTML(f,rolling){
  const P={1:[[1,1]],2:[[0,0],[2,2]],3:[[0,0],[1,1],[2,2]],4:[[0,0],[2,0],[0,2],[2,2]],
   5:[[0,0],[2,0],[1,1],[0,2],[2,2]],6:[[0,0],[2,0],[0,1],[2,1],[0,2],[2,2]]}[f]||[];
- let cells='';
- for(let y=0;y<3;y++)for(let x=0;x<3;x++)
-  cells+='<i class="'+(P.some(p=>p[0]===x&&p[1]===y)?'on'+(f===1?' red':''):'')+'"></i>';
+ let cells=P.map(p=>'<i class="on'+(f===1?' red':'')+'" style="left:'+(22+p[0]*28)+'%;top:'+(22+p[1]*28)+'%"></i>').join('');
  return '<div class="diceFace'+(rolling?' rolling':'')+'">'+cells+'</div>'}
 function openDice(mode){
  hideCasino();

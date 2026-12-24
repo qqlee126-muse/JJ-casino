@@ -1560,7 +1560,7 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  .bjBigBtn{min-height:46px}
 }
 
-/* v2.9.40 骰子三台：滿版一屏不捲，手機/iPad/電腦同版 */
+/* v2.9.41 骰子三台：滿版一屏不捲，手機/iPad/電腦同版 */
 #diceScreen{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;z-index:46;
  padding:58px 10px 10px;box-sizing:border-box;
  background:radial-gradient(900px 560px at 50% -10%,#7a1f3a,#3d0f1e 60%,#240812)}
@@ -1573,12 +1573,12 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 .diceTray{display:flex;gap:14px;justify-content:center;padding:12px 22px;border-radius:18px;
  background:radial-gradient(ellipse at center,#1d7a4a,#0f5132 75%);border:3px solid #ffd76a;
  box-shadow:inset 0 6px 18px rgba(0,0,0,.55)}
-.diceFace{width:clamp(58px,11dvh,92px);aspect-ratio:1;background:linear-gradient(160deg,#fff,#f0ead8);
+.diceFace{width:clamp(72px,13dvh,112px);aspect-ratio:1;background:linear-gradient(160deg,#fff,#f0ead8);
  border:2px solid #999;border-radius:16%;box-shadow:0 6px 12px rgba(0,0,0,.5);
- display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:12%;box-sizing:border-box}
-.diceFace i{border-radius:50%;align-self:center;justify-self:center;width:78%;aspect-ratio:1}
-.diceFace i.on{background:#1a1a1a;box-shadow:inset 0 2px 3px rgba(255,255,255,.5)}
-.diceFace i.on.red{background:#c02718}
+ position:relative;box-sizing:border-box}
+.diceFace i{position:absolute;display:block;width:24%;height:24%;margin:-12% 0 0 -12%;border-radius:50%}
+.diceFace i.on{background:#111;box-shadow:inset 0 3px 5px rgba(255,255,255,.55),0 1px 2px rgba(0,0,0,.35)}
+.diceFace i.on.red{background:#c02718;width:40%;height:40%;margin:-20% 0 0 -20%}
 .diceFace.rolling{animation:diceShake .11s infinite alternate}
 @keyframes diceShake{from{transform:rotate(-7deg) translateY(-3px)}to{transform:rotate(7deg) translateY(3px)}}
 .dicePickRow{display:flex;gap:12px;width:100%;max-width:560px}
@@ -1593,7 +1593,7 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 .diceRollBtn{max-width:420px;width:100%}
 @media(orientation:landscape) and (max-height:560px){
  #diceScreen{padding-top:52px}
- .diceFace{width:clamp(46px,15dvh,70px)}
+ .diceFace{width:clamp(56px,17dvh,84px)}
  .dicePick{min-height:42px}.dicePick.big{min-height:52px}
 }
 </style>
@@ -2322,12 +2322,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.40</div>
-<script src="qrcode.min.js?v=2940"></script>
-<script src="games.js?v=2940"></script>
-<script src="app.js?v=2940"></script>
-<script src="mahjong.js?v=2940"></script>
-<script src="poker.js?v=2940"></script>
-<script src="hls.min.js?v=2940"></script>
-<script src="casino.js?v=2940"></script>
+<div id="version">v2.9.41</div>
+<script src="qrcode.min.js?v=2941"></script>
+<script src="games.js?v=2941"></script>
+<script src="app.js?v=2941"></script>
+<script src="mahjong.js?v=2941"></script>
+<script src="poker.js?v=2941"></script>
+<script src="hls.min.js?v=2941"></script>
+<script src="casino.js?v=2941"></script>
 </body></html>
