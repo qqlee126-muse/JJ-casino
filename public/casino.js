@@ -30,9 +30,11 @@ window.__mergeWalletDecision=mergeWalletDecision;
 /* v2.9.10 一次性充值憑證（主管感謝測試）：伺服器登入/同步時發放，客端記已領 credit id。
    本機真錢包未領→本機 +金額；換裝置新錢包→採雲端已含充值金額只記已領，不重複加。 */
 function walletCreditIds(w){return w&&Array.isArray(w.credits)?w.credits.slice():[]}
-function showCreditToast(g){setTimeout(()=>{toast('<div class="settleAmt win">+'+fmt(g.amount)+'</div>'
+function showCreditToast(g){setTimeout(()=>{const _a=Math.round(g.amount||0);
+ toast('<div class="settleAmt '+(_a>=0?'win':'lose')+'">'+(_a>=0?'+':'−')+fmt(Math.abs(_a))+'</div>'
  +'<div class="settleLabel">'+(g.label||'🎁 主管感謝測試，充值 '+fmt(g.amount))+'</div>'
- +'<div class="settleBal">錢包餘額 '+fmt(wallet.balance)+'</div>',5600);coinBurst()},600)}
+ +'<div class="settleBal">錢包餘額 '+fmt(wallet.balance)+'</div>',5600);
+ if(_a>0)coinBurst()},600)}
 function applyCreditGrants(grants,addToLocal,delayToast){ // 回傳實際套用的筆數
  if(!Array.isArray(grants)||!grants.length)return 0;
  if(!Array.isArray(wallet.credits))wallet.credits=[];
@@ -42,9 +44,10 @@ function applyCreditGrants(grants,addToLocal,delayToast){ // 回傳實際套用�
   // v2.9.31 target型補回直接恢復成目標金額：補額是照雲端基準算的，
   // 本機基準不同（iPad只剩50,000）只加補額會少一截又上傳蓋回雲端
   let add=Math.round(g.amount||0);
-  if(g.target)add=Math.max(0,g.target-Math.round(wallet.balance));
-  if(addToLocal)wallet.balance+=add;
-  if(add>0){const gg=Object.assign({},g,{amount:add});
+  if(g.admin){/* v2.9.32 管理員調整照差額套（可加可減），不照target硬設，玩過的錢不吃掉 */}
+  else if(g.target)add=Math.max(0,g.target-Math.round(wallet.balance));
+  if(addToLocal)wallet.balance=Math.max(0,Math.round(wallet.balance)+add);
+  if(add>0||g.admin){const gg=Object.assign({},g,{amount:add});
    if(delayToast)setTimeout(()=>showCreditToast(gg),delayToast);else showCreditToast(gg)}});
  if(applied){wallet.welcomed=true;saveWallet();updateWalletHUD()}
  return applied}
@@ -377,8 +380,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2931'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2931'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2932'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2932'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -1761,6 +1764,10 @@ function mgrChatReply(raw){
  }
  if(/倍率|賠率/.test(q))
   return{html:'目前拉霸賠付 <b>'+payoutPct('slot')+'</b>、小瑪莉賠付 <b>'+payoutPct('mari')+'</b>。'+mp.desc+'。要我照建議調整嗎？',askAdjust:true};
+ if(/改金幣|管理員|改錢|充值|加錢|扣錢/.test(q))
+  return{html:normName(curName)==='j爸'
+   ?'老闆，下面有「👑 管理員改金幣」：選真人帳號、選設成多少或加減多少、打金額，按確認就生效。在線馬上更新，離線下次登入會跳提示，帳本也查得到。AI 不能改。'
+   :'改金幣只有 J爸 能用喔。'};
  if(/監視器|監視|攝影|街道/.test(q))return{html:'好，我開監視器給你看，6 個鏡頭都在。',cctv:true};
  if(/你是誰|你叫什麼|Muse|主管/.test(q))
   return{html:'我是遊戲裡的主管 Muse，幫你管這間賭場：查哪台賠最多、看排行榜、調整倍率。先說清楚，我是遊戲內建的回覆邏輯、即時查賭城的帳，不是連線到外面真的 Muse。'};
@@ -1796,6 +1803,100 @@ function showMgrPw(plan){
  if(pw)pw.onkeydown=e=>{if(e.key==='Enter')tryApply(plan)};
  const card=area.closest('.officeCard');if(card)card.scrollTop=card.scrollHeight;
 }
+/* v2.9.32 管理員改金幣：只有 J爸、只有真人帳號（伺服器驗名字+token） */
+let adminCoinMode='set',adminCoinTarget='',adminCoinAmount='',adminCoinConfirm=null,adminCoinMsg='',adminLogCache=null,adminLogAt=0;
+function adminCoinBoxHtml(){
+ if(normName(curName)!=='j爸')
+  return '<div class="bcBox"><div class="bcTitle">👑 管理員改金幣</div>'
+   +'<div class="mgrNote">只有 J爸 能改真人帳號金幣。</div></div>';
+ const reals=realPlayers().slice().sort((a,b)=>b.balance-a.balance);
+ if(!adminCoinTarget||!reals.some(r=>normName(r.name)===normName(adminCoinTarget)))
+  adminCoinTarget=reals.length?reals[0].name:'';
+ const opts=reals.map(r=>'<option value="'+escHtml(r.name)+'"'
+  +(normName(r.name)===normName(adminCoinTarget)?' selected':'')+'>'
+  +escHtml(r.name)+'（'+fmt(r.balance)+(r.online?'・在線':'・離線')+'）</option>').join('');
+ const logHtml=adminLogCache&&adminLogCache.length
+  ?adminLogCache.slice(0,8).map(l=>'<div><span>'+escHtml(l.target)+' '
+    +(l.mode==='set'?'設成 ':'加減 ')+fmt(l.amount)+'</span><span>'
+    +fmt(l.before)+' → '+fmt(l.after)+'</span></div>').join('')
+  :'<div><span>尚無改金幣紀錄</span><span>—</span></div>';
+ return '<div class="bcBox"><div class="bcTitle">👑 管理員改金幣（只有真人帳號）</div>'
+  +'<div class="mgrChatRow"><select id="admTarget" style="flex:1;min-width:0;min-height:56px;font-size:18px;border-radius:14px;padding:0 10px">'+opts+'</select></div>'
+  +'<div class="betRow"><button class="btn betBtn'+(adminCoinMode==='set'?' on':'')+'" id="admModeSet">設成多少</button>'
+  +'<button class="btn betBtn'+(adminCoinMode==='add'?' on':'')+'" id="admModeAdd">加減多少</button></div>'
+  +'<div class="mgrChatRow"><input type="number" inputmode="numeric" id="admAmount" placeholder="'
+  +(adminCoinMode==='set'?'設成多少錢，例：850000':'加減多少，例：100000 或 -50000')+'" value="'+escHtml(adminCoinAmount)+'"></div>'
+  +(adminCoinConfirm
+    ?'<div class="bcMsg">確認把 <b>'+escHtml(adminCoinConfirm.target)+'</b> 從 '+fmt(adminCoinConfirm.before)
+     +(adminCoinConfirm.mode==='set'?' 設成 ':' 加減 '+fmt(adminCoinConfirm.amount)+'，變成 ')
+     +fmt(adminCoinConfirm.after)+'？</div>'
+     +'<div class="betRow"><button class="btn primary betBtn" id="admYes">✅ 確認生效</button>'
+     +'<button class="btn betBtn" id="admNo">取消</button></div>'
+    :'<div class="betRow"><button class="btn primary betBtn" id="admGo">👑 改金幣</button></div>')
+  +'<div id="admMsg" class="bcMsg">'+escHtml(adminCoinMsg)+'</div>'
+  +'<div class="mgrRows"><b>📒 改金幣帳本（最近）</b><div id="admLogRows">'+logHtml+'</div></div></div>';
+}
+async function fetchAdminLog(){
+ if(normName(curName)!=='j爸'||Date.now()-adminLogAt<8000)return;adminLogAt=Date.now();
+ try{const base=cloudBase()||'https://jj-casino.onrender.com';
+  const r=await fetch(base+'/api/admin-log',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name:curName,authToken:authToken||undefined})});
+  const j=await r.json().catch(()=>null);
+  if(j&&j.ok&&Array.isArray(j.adminLog)){adminLogCache=j.adminLog;
+   const el=$('admLogRows');if(el&&j.adminLog.length)el.innerHTML=j.adminLog.slice(0,8).map(l=>
+    '<div><span>'+escHtml(l.target)+' '+(l.mode==='set'?'設成 ':'加減 ')+fmt(l.amount)
+    +'</span><span>'+fmt(l.before)+' → '+fmt(l.after)+'</span></div>').join('')}
+ }catch(e){}
+}
+async function doAdminCoins(c){
+ const base=cloudBase()||'https://jj-casino.onrender.com';
+ try{const r=await fetch(base+'/api/admin-coins',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name:curName,authToken:authToken||undefined,
+    target:c.target,mode:c.mode,amount:c.amount})});
+  const j=await r.json().catch(()=>null);
+  if(r.status===403)return{ok:false,error:'伺服器拒絕：只有 J爸 本人登入才能改金幣'};
+  if(r.status===404)return{ok:false,error:'找不到這個真人帳號（AI 不能改）'};
+  if(!j||!j.ok)return{ok:false,error:'雲端沒回應，先不要重複按，等一下再試'};
+  if(Array.isArray(j.adminLog))adminLogCache=j.adminLog;
+  if(j.player){const i=cloudProfilesCache.findIndex(e=>normName(e.name||'')===normName(j.player.name));
+   if(i>=0)cloudProfilesCache[i]=j.player;else cloudProfilesCache.push(j.player);
+   if(typeof drawBoardSign==='function')drawBoardSign._cache=null}
+  if(normName(c.target)===normName(curName)&&j.grant)applyCreditGrants([j.grant],true);
+  return{ok:true,player:j.player,log:j.log};
+ }catch(e){return{ok:false,error:'雲端連不上，先不要重複按，等一下再試'}}
+}
+function bindAdminCoinBox(){
+ const sel=$('admTarget');if(!sel)return;
+ sel.onchange=()=>{adminCoinTarget=sel.value;adminCoinConfirm=null;adminCoinMsg='';openManager()};
+ const amt=$('admAmount');if(amt)amt.oninput=()=>{adminCoinAmount=amt.value};
+ const ms=$('admModeSet'),ma=$('admModeAdd');
+ if(ms)ms.onclick=()=>{adminCoinMode='set';adminCoinConfirm=null;openManager()};
+ if(ma)ma.onclick=()=>{adminCoinMode='add';adminCoinConfirm=null;openManager()};
+ const go=$('admGo');
+ if(go)go.onclick=()=>{
+  const target=sel.value,amount=Math.round(Number(amt?amt.value:''));
+  adminCoinTarget=target;adminCoinAmount=amt?amt.value:'';
+  if(!target){adminCoinMsg='先選真人帳號';openManager();return}
+  if(!isFinite(amount)||(adminCoinMode==='set'&&amount<0)){
+   adminCoinMsg=adminCoinMode==='set'?'金額要打 0 以上的數字':'金額要打數字，扣錢打負數，例 -50000';
+   openManager();return}
+  const cur=realPlayers().find(r=>normName(r.name)===normName(target));
+  const before=cur?Math.round(cur.balance):0;
+  const after=Math.max(0,adminCoinMode==='set'?amount:before+amount);
+  adminCoinConfirm={target,mode:adminCoinMode,amount,before,after};adminCoinMsg='';openManager()};
+ const no=$('admNo');if(no)no.onclick=()=>{adminCoinConfirm=null;openManager()};
+ const yes=$('admYes');
+ if(yes)yes.onclick=async()=>{const c=adminCoinConfirm;if(!c)return;
+  yes.disabled=true;adminCoinMsg='改金幣中…';
+  const m=$('admMsg');if(m)m.textContent=adminCoinMsg;
+  const r=await doAdminCoins(c);adminCoinConfirm=null;
+  adminCoinMsg=r.ok?('✅ 已生效：'+c.target+' 現在 '+fmt(r.player?r.player.balance:c.after)
+    +'，在線馬上更新，離線下次登入跳提示'):('❌ '+r.error);
+  if(r.ok)mgrSay('老闆，改好了。<b>'+escHtml(c.target)+'</b> 現在 <b>'+fmt(r.player?r.player.balance:c.after)
+   +'</b>，帳本記好了。');
+  openManager()};
+ fetchAdminLog();
+}
 function openManager(doneMsg){
  let el=$('officePanel');
  if(!el){el=document.createElement('div');el.id='officePanel';document.body.appendChild(el)}
@@ -1817,7 +1918,7 @@ function openManager(doneMsg){
  const ffPlain=(lastMgr?lastMgr.html:'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'');
  const ffOpts=mgrAskAdjust
   ?[['yes','好，授權你調整'],['no','先不用'],['cctv','看監視器'],['bye','謝謝主管（離開）']]
-  :[['q:最賺錢是哪台','最賺錢是哪台'],['q:今天賺多少','今天賺多少'],['q:這個月營收多少','這個月營收'],['q:哪台賠最多','哪台賠最多'],['q:排行榜','排行榜'],['q:目前倍率','目前倍率'],['q:授權你調整','授權你調整'],['cctv','看監視器'],['bye','謝謝主管（離開）']];
+  :[...(normName(curName)==='j爸'?[['q:改金幣','👑 改金幣']]:[]),['q:最賺錢是哪台','最賺錢是哪台'],['q:今天賺多少','今天賺多少'],['q:這個月營收多少','這個月營收'],['q:哪台賠最多','哪台賠最多'],['q:排行榜','排行榜'],['q:目前倍率','目前倍率'],['q:授權你調整','授權你調整'],['cctv','看監視器'],['bye','謝謝主管（離開）']];
  const ffOptsHtml=ffOpts.map(o=>'<button data-opt="'+o[0]+'">'+o[1]+'</button>').join('');
  el.innerHTML='<div class="officeCard"><h2>🧑‍💼 主管辦公室</h2>'
   +'<div class="ffWin" id="ffWin"><div class="ffName">主管 Muse</div>'
@@ -1830,6 +1931,7 @@ function openManager(doneMsg){
      +'<button class="btn primary betBtn" id="bcSend">📢 發廣播</button></div>'
      +'<div id="bcMsg" class="bcMsg"></div></div>'
     :'<div class="mgrNote">📢 賭場廣播只有 J爸 能發。</div>')
+  +adminCoinBoxHtml()
   +'<div class="bcBox"><div class="bcTitle">🎉 自動廣播（贏超過門檻就廣播，真人＋AI）</div>'
   +(normName(curName)==='j爸'
     ?'<div class="mgrChatRow"><button class="btn betBtn" id="autoBcToggle">'+(autoBcSettings.on?'✅ 自動廣播：開':'⬜ 自動廣播：關')+'</button></div>'
@@ -1889,6 +1991,7 @@ function openManager(doneMsg){
  el.querySelectorAll('.autoBcTh').forEach(b=>b.onclick=async()=>{
   const r=await saveAutoBcSettings(autoBcSettings.on,parseInt(b.dataset.th,10));
   const m=$('autoBcMsg');if(m)m.textContent=r.ok?('✅ 門檻改為贏超過 '+fmt(autoBcSettings.threshold)+'，馬上生效'):('❌ '+r.error);openManager()});
+ bindAdminCoinBox();
  $('mgrChatInput').onkeydown=e=>{if(e.key==='Enter')sendChat(e.target.value)};
  el.querySelectorAll('#ffOpts button').forEach(b=>b.onclick=ev=>{
   ev.stopPropagation();sfx('click');const v=b.dataset.opt;
@@ -3179,7 +3282,7 @@ async function cloudSyncNow(force){
       if(e2&&ca.player){e2.balance=ca.player.balance;e2.credits=ca.player.credits;e2.ts=ca.player.ts}
       else if(ca.player)cloudProfilesCache.push(ca.player);}}}
    // v2.9.30 雲端已補回到目標、自己還沒領：採雲端金額，不准用佔位金額上傳蓋掉
-   const _targetGrant=mine&&Array.isArray(mine.credits)?mine.credits.find(g=>g&&g.target
+   const _targetGrant=mine&&Array.isArray(mine.credits)?mine.credits.find(g=>g&&g.target&&!g.admin
      &&!walletCreditIds(wallet).includes(g.id)&&wallet.balance<g.target&&mine.balance>=g.target):null;
    const decision=_targetGrant?'adopt'
      :force&&hasRealWallet(wallet)&&(!mine||isPlaceholderWallet(mine.balance,mine.stats))
@@ -4216,7 +4319,7 @@ function nameEntry(mode){
   else if(ca&&ca.player&&!isPlaceholderWallet(ca.player.balance,ca.player.stats)
      &&((_creditGrants.length&&!hasRealWallet(wallet))
       ||(Math.round(wallet.balance)===50000&&!wallet.stats&&ca.player.balance>50000)
-      ||_creditGrants.some(g=>g&&g.target&&ca.player.balance>=g.target&&wallet.balance<g.target))){
+      ||_creditGrants.some(g=>g&&g.target&&!g.admin&&ca.player.balance>=g.target&&wallet.balance<g.target))){
    wallet.balance=ca.player.balance; // 本機是新錢包：採雲端已含充值金額，不再加一次
    if(ca.player.skin)wallet.skin=ca.player.skin;
    if(ca.player.stats)wallet.stats=ca.player.stats;}

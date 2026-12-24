@@ -266,6 +266,8 @@ function grantRecord(c,amount){return {id:c.id,amount:amount==null?c.amount:amou
 // target 型補回只補到目標金額；一般充值照金額加
 function creditAdd(c,balance){return c.target?Math.max(0,Math.min(c.amount,c.target-Math.round(balance))):c.amount}
 const isPlaceholder = pl => pl && Math.round(pl.balance) === 50000 && !pl.stats;
+// v2.9.32 管理員調整過的帳號，舊 target 補回憑證作廢，不准把調低的錢又補回目標
+const adminSupersedes=(credits,c)=>!!(c.target&&(credits||[]).some(g=>g&&g.admin));
 function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   if (!p || !p.name || typeof p.balance !== 'number' || !isFinite(p.balance)) return 'bad';
   const k = norm(p.name), old = db.players[k];
@@ -276,7 +278,9 @@ function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   const incomingCredits=creditIds(p.credits);
   let balance=p.balance;
   const credits=Array.isArray(old&&old.credits)?old.credits.slice():[];
-  creditsFor(p.name).forEach(c=>{
+  credits.filter(g=>g&&g.admin&&!incomingCredits.includes(g.id))
+    .forEach(g=>{balance+=Math.round(g.amount||0)}); // v2.9.32 管理員調整未領：舊金額上傳補上差額，不蓋掉調整
+  creditsFor(p.name).filter(c=>!adminSupersedes(credits,c)).forEach(c=>{
     const serverClaimed=credits.some(g=>g.id===c.id);
     if(serverClaimed&&!incomingCredits.includes(c.id))balance+=creditAdd(c,balance); // v2.9.30 target型只補到目標，舊裝置上傳不重複加
     if(serverClaimed&&incomingCredits.includes(c.id)&&c.target&&balance<c.target){ // v2.9.31 舊版把部分補額加到低本機錢包又上傳，不准蓋掉已補到目標的雲端
@@ -420,7 +424,7 @@ const server = http.createServer(async (req, res) => {
     const incomingCredits = creditIds(body.credits);
     let balance = Math.max(0, Math.round(body.balance));
     const credits = Array.isArray(old && old.credits) ? old.credits.slice() : [];
-    creditsFor(name).forEach(c=>{
+    creditsFor(name).filter(c=>!adminSupersedes(credits,c)).forEach(c=>{
       const serverClaimed = credits.some(g=>g.id===c.id);
       if (serverClaimed && !incomingCredits.includes(c.id)) balance += creditAdd(c, balance);
       if (serverClaimed && incomingCredits.includes(c.id) && c.target && balance < c.target) {
@@ -504,7 +508,7 @@ const server = http.createServer(async (req, res) => {
     const clientCredits=creditIds(body.local&&body.local.credits);
     if(!Array.isArray(rec.credits))rec.credits=[];
     const creditsGranted=[],creditsAlready=[];
-    creditsFor(name).forEach(c=>{
+    creditsFor(name).filter(c=>!adminSupersedes(rec.credits,c)).forEach(c=>{
       const serverClaimed=rec.credits.some(g=>g.id===c.id);
       if(clientCredits.includes(c.id)){
         if(!serverClaimed){rec.credits.push(grantRecord(c));saveDb()}
@@ -520,6 +524,8 @@ const server = http.createServer(async (req, res) => {
         rec.credits.push(grantRecord(c,add));rec.ts=Date.now();
         creditsGranted.push(grantRecord(c,add));saveDb();broadcast();
       }});
+    (rec.credits||[]).filter(g=>g&&g.admin&&!clientCredits.includes(g.id))
+      .forEach(g=>creditsGranted.push(g)); // v2.9.32 離線被主管調整：下次登入跳提示套差額
     return sendJson(res, { ok:true, token:makeToken(name, rec),
       player:publicPlayer(rec), isNew, justSet, creditsGranted, creditsAlready });
   }
@@ -548,6 +554,47 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, { ok: false, error: r2,
       player: db.players[norm(body.name)] ? publicPlayer(db.players[norm(body.name)]) : null },
       r2 === 'unauthorized' ? 401 : 409);
+  }
+  if (p === '/api/admin-coins' && req.method === 'POST') { // v2.9.32 管理員改金幣：只有 J爸、只有真人帳號
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const rec = db.players[norm(name)];
+    if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'forbidden' }, 403);
+    const target = String(body.target || '').trim().slice(0, 24);
+    const trec = db.players[norm(target)]; // AI 不在 db.players，查不到就不是真人帳號
+    if (!target || !trec) return sendJson(res, { ok:false, error:'no-real-player' }, 404);
+    const mode = body.mode === 'add' ? 'add' : 'set';
+    const amount = Math.round(Number(body.amount));
+    if (!isFinite(amount) || (mode === 'set' && amount < 0) || Math.abs(amount) > 999999999)
+      return sendJson(res, { ok:false, error:'bad-amount' }, 400);
+    const before = Math.max(0, Math.round(trec.balance || 0));
+    const after = Math.max(0, Math.min(999999999, mode === 'set' ? amount : before + amount));
+    const delta = after - before;
+    const grant = { id:'adm-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
+      amount:delta, target:after, admin:true, ts:Date.now(),
+      label:'👑 主管調整：你的金幣'+(delta>=0?'增加 ':'減少 ')+'$'+Math.abs(delta).toLocaleString('en-US')
+        +'，現在 $'+after.toLocaleString('en-US') };
+    if (!Array.isArray(trec.credits)) trec.credits = [];
+    trec.credits.push(grant); trec.balance = after; trec.ts = Date.now();
+    if (!Array.isArray(db.adminLog)) db.adminLog = [];
+    const log = { id:grant.id, by:name, target:trec.name, mode, amount, before, after, delta, ts:grant.ts };
+    db.adminLog.push(log); if (db.adminLog.length > 500) db.adminLog = db.adminLog.slice(-500);
+    db.records.push({ id:'casino-admin-'+grant.id, ts:grant.ts, gameId:'casino-admin-coins',
+      gameName:'管理員改金幣', mode, players:[trec.name], profileName:trec.name,
+      balance:after, winner:-1, result:'draw', score:'', durationSec:0, moves:0, adminLog:log });
+    if (db.records.length > 1000) db.records = db.records.slice(-1000);
+    saveDb(); broadcast();
+    return sendJson(res, { ok:true, player:publicPlayer(trec), grant, log,
+      adminLog:db.adminLog.slice(-20).reverse() });
+  }
+  if (p === '/api/admin-log' && req.method === 'POST') { // v2.9.32 改金幣帳本，只有 J爸 查
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const rec = db.players[norm(name)];
+    if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'forbidden' }, 403);
+    return sendJson(res, { ok:true, adminLog:(db.adminLog||[]).slice(-20).reverse() });
   }
   if (p === '/api/broadcast' && req.method === 'POST') { // v2.9.11 只有 J爸 能發廣播
     const body = await readBody(req);
@@ -640,7 +687,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.31' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.32' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
