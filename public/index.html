@@ -1597,6 +1597,59 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  .dicePick{min-height:42px}.dicePick.big{min-height:52px}
 }
 
+
+/* v2.9.45 戰鬥陀螺X：滿版一屏、競技場俯視、清單可捲動選 */
+#beyScreen{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;z-index:46;
+ padding:58px 10px 10px;box-sizing:border-box;
+ background:radial-gradient(900px 560px at 50% -10%,#1f4a8a,#0d2140 60%,#060f22)}
+#beyScreen.hidden{display:none!important}
+.beyCab{height:100%;width:100%;max-width:min(96vw,900px);margin:0 auto;display:flex;flex-direction:column;
+ align-items:center;gap:5px;overflow:hidden;
+ background:linear-gradient(180deg,rgba(18,42,84,.94),rgba(8,20,44,.97));
+ border:4px solid #ffd76a;border-radius:22px;padding:9px 12px;box-sizing:border-box;
+ box-shadow:inset 0 0 0 3px rgba(0,0,0,.35),0 10px 30px rgba(0,0,0,.5)}
+.beyVersus{display:flex;align-items:center;gap:8px;width:100%;justify-content:space-between}
+.beySide{flex:1;min-width:0;text-align:center;background:rgba(0,0,0,.32);border:2px solid rgba(255,215,106,.55);
+ border-radius:14px;padding:5px 6px}
+.beySideName{font-weight:900;font-size:clamp(15px,2.6dvh,21px);color:#ffe9b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.beySideSub{font-size:11.5px;color:#bcd4f4;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.beyVs{font-weight:900;font-size:22px;color:#ffd76a;text-shadow:0 2px 6px #000}
+.beyScore{color:#ffe27a}
+.beyArenaWrap{flex:1 1 auto;min-height:0;width:100%;display:flex;align-items:center;justify-content:center}
+#beyCanvas{height:100%;max-height:100%;aspect-ratio:1;max-width:100%;width:auto}
+.beyMsg{min-height:1.3em}
+.beyPoints{font-size:12.5px;font-weight:800;color:#ffe9b8;opacity:.92}
+.beyPower{position:relative;width:min(92%,520px);height:30px;border:3px solid #ffd76a;border-radius:999px;
+ overflow:hidden;background:rgba(0,0,0,.5)}
+.beyPower i{display:block;height:100%;background:linear-gradient(90deg,#37e08a,#ffd76a,#ff5a4a)}
+.beyPower span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+ font-weight:900;color:#fff;text-shadow:0 1px 4px #000}
+.beyFilters{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.beyFilter{min-height:38px;padding:4px 16px;border-radius:999px;font-weight:900;font-size:15px}
+.beyFilter.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400}
+.beyGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;
+ max-height:24dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px;box-sizing:border-box}
+.beyPick{min-height:54px;min-width:0;width:100%;box-sizing:border-box;flex-direction:column;
+ white-space:normal;overflow:hidden;font-size:14.5px;font-weight:900;border-radius:13px;padding:5px 3px;line-height:1.18}
+.beyPick small{display:block;font-size:10.5px;opacity:.88;font-weight:700}
+.beyPick.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400;border-color:#fff2c0;
+ box-shadow:0 0 0 3px rgba(255,215,106,.55),0 4px 10px rgba(0,0,0,.4)}
+.beyLaunch{max-width:460px;width:100%}
+/* v2.9.46 PvP模式切換/對手頭像 */
+.beyModes{display:flex;gap:8px;width:100%;max-width:520px}
+.beyModeBtn{flex:1;min-height:42px;border-radius:999px;font-weight:900;font-size:16px}
+.beyModeBtn.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400}
+.beySide{display:flex;align-items:center;gap:7px;text-align:left}
+.beySideAva{width:40px;height:40px;object-fit:contain;flex:0 0 auto;filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
+.beySideTxt{flex:1;min-width:0}
+.beySubBtns{display:flex;justify-content:center;width:100%}
+.beySubBtn{min-height:40px;padding:4px 18px;border-radius:999px;font-weight:900;font-size:14.5px}
+@media(max-width:560px){.beySideAva{width:30px;height:30px}.beyModeBtn{font-size:14.5px;min-height:38px}}
+
+@media(max-width:560px){.beyGrid{grid-template-columns:repeat(2,minmax(0,1fr));max-height:22dvh}}
+@media(orientation:landscape) and (max-height:560px){
+ #beyScreen{padding-top:52px}.beyGrid{max-height:20dvh}.beyPick{min-height:44px}}
+
 /* v2.9.43 J幣股票比賽 */
 .sgSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}
 .sgSummary span{background:rgba(255,233,184,.09);border:2px solid rgba(255,215,106,.5);border-radius:12px;padding:8px;font-size:14px;text-align:center}
@@ -2138,7 +2191,7 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
  .slotTenList div{font-size:12.5px!important;padding:2px 4px!important}
  .coinTray{display:none!important}
  /* 21點/棋/麻將/牌類：頂部留白縮小，內容依高度縮 */
- #bjScreen,#diceScreen{padding:52px 6px 6px!important}
+ #bjScreen,#diceScreen,#beyScreen{padding:52px 6px 6px!important}
  .bjBigBtn{min-height:50px!important}
  #gameScreen,#mahjongScreen,#pokerScreen,#campaignScreen,#cupScreen{padding:52px 6px 6px!important}
  /* 廣播橫幅：移到錢包下方緊湊版，有X可關，不蓋底部按鈕 */
@@ -2177,6 +2230,7 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div id="mariScreen" class="hidden"></div>
 <div id="bjScreen" class="hidden"></div>
 <div id="diceScreen" class="hidden"></div>
+<div id="beyScreen" class="hidden"></div>
 <div id="arenaScreen" class="hidden"></div>
 <div id="app">
  <div id="lobby">
@@ -2343,12 +2397,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.43</div>
-<script src="qrcode.min.js?v=2943"></script>
-<script src="games.js?v=2943"></script>
-<script src="app.js?v=2943"></script>
-<script src="mahjong.js?v=2943"></script>
-<script src="poker.js?v=2943"></script>
-<script src="hls.min.js?v=2943"></script>
-<script src="casino.js?v=2943"></script>
+<div id="version">v2.9.46</div>
+<script src="qrcode.min.js?v=2946"></script>
+<script src="games.js?v=2946"></script>
+<script src="app.js?v=2946"></script>
+<script src="mahjong.js?v=2946"></script>
+<script src="poker.js?v=2946"></script>
+<script src="hls.min.js?v=2946"></script>
+<script src="casino.js?v=2946"></script>
 </body></html>

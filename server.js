@@ -27,21 +27,39 @@ async function loadDb() {
   console.log('loaded from file, players:', Object.keys(db.players || {}).length);
 }
 let saveTimer = null;
+/* v2.9.44 存檔排隊＋序號：舊存檔不准後到蓋掉新存檔（股票買完被覆蓋的根源）。
+   每次存檔帶遞增序號，寫入嚴格排隊；saveDbNow 等真的寫進 Upstash 才回。 */
+let dbGen=0, savedGen=0, saveChain=Promise.resolve();
+async function writeDbOnce(gen){
+  const payload=JSON.stringify(db);
+  if (UP_URL && UP_TOK) {
+    const r=await fetch(UP_URL + '/set/jj-casino-db', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload) });
+    if(!r.ok) throw new Error('upstash '+r.status);
+  } else {
+    fs.writeFileSync(DATA, payload);
+  }
+  if(gen>savedGen)savedGen=gen;
+}
+function queueSave(){
+  const gen=++dbGen;
+  const run=async()=>{ if(gen<=savedGen)return;
+    let err=null;
+    for(let i=0;i<3;i++){ try{ await writeDbOnce(gen); return; }
+      catch(e){ err=e; await new Promise(r=>setTimeout(r,400*(i+1))); } }
+    console.log('saveDb fail gen',gen,err&&err.message); throw err; };
+  saveChain=saveChain.then(run,run);
+  return saveChain;
+}
 function saveDb() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    if (UP_URL && UP_TOK) {
-      try {
-        await fetch(UP_URL + '/set/jj-casino-db', {
-          method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'application/json' },
-          body: JSON.stringify(JSON.stringify(db)) });
-        return;
-      } catch (e) { console.log('Upstash save fail', e.message); }
-    }
-    try { fs.writeFileSync(DATA, JSON.stringify(db)); } catch (e) {}
-  }, 300);
+  saveTimer = setTimeout(()=>{ queueSave().catch(()=>{}); }, 300);
 }
-
+async function saveDbNow(){ // 成交/結算當下立刻存，等回應才算數
+  clearTimeout(saveTimer);
+  await queueSave();
+}
 // v2.9.5 帳號密碼：密碼只存 scrypt 雜湊＋鹽，永不外露；token 用主機密鑰簽
 function ensureSecret(){ if(!db.secret){ db.secret=crypto.randomBytes(32).toString('hex'); saveDb(); } return db.secret; }
 function hashPw(pw){ const salt=crypto.randomBytes(16).toString('hex');
@@ -57,7 +75,7 @@ function tokenOk(name, token){ const rec=db.players[norm(name)];
   if(!token) return false;
   const want=Buffer.from(makeToken(name,rec)), got=Buffer.from(String(token));
   return want.length===got.length && crypto.timingSafeEqual(want, got); }
-function publicPlayer(pl){ if(!pl) return pl; const {pwHash,pwSalt,...rest}=pl;
+function publicPlayer(pl){ if(!pl) return pl; const {pwHash,pwSalt,beyLock,...rest}=pl;
   return Object.assign(rest,{hasPassword:!!pwHash}); }
 function publicPlayers(){ return Object.values(db.players).map(publicPlayer); }
 const sseClients = new Set();
@@ -136,7 +154,7 @@ function pickRandomBcLine(){
   return text.slice(0,100);
 }
 /* v2.9.14 福利buff：抽到福利時該台/桌10分鐘贏錢+10%真的生效，刷新不疊加倍率 */
-const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃','21點']; // v2.9.35
+const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃','21點','骰子猜大小','骰子猜點數','骰子豹子','戰鬥陀螺X']; // v2.9.46 福利台含骰子/陀螺
 function currentPromo(){const p=db.promo;
   return p&&PROMO_GAMES.includes(p.game)&&Date.now()<p.until?p:null}
 function makePromo(){
@@ -306,6 +324,10 @@ function upsertPlayer(p, authToken, opts) { // 回 true 或拒絕原因字串
   const k = norm(p.name), old = db.players[k];
   if (isBanned(p.name)) return 'banned'; // v2.9.34 假帳號不准復活
   if (old && old.pwHash && !tokenOk(p.name, authToken)) return 'unauthorized'; // v2.9.5 有密碼就要 token
+  // v2.9.46 陀螺PvP託管/結算鎖：舊快照不准蓋掉已扣注/已結算金額
+  if (old && old.beyLock && Date.now() < old.beyLock.until
+      && (p.ts || 0) < old.beyLock.ts && Math.round(p.balance) !== old.beyLock.balanceAfter)
+    return 'bey-locked';
   const ts = p.ts || Date.now();
   // v2.9.10 充值憑證：保留已領紀錄；雲端已加過、但上傳的本機還沒領（舊版/未套用）
   // → 上傳金額是未含充值的本機金額，伺服器補上充值再存，不能被蓋回未充值金額
@@ -332,7 +354,7 @@ function upsertPlayer(p, authToken, opts) { // 回 true 或拒絕原因字串
     balance: Math.max(0, Math.round(balance)), stats: p.stats || null, ts, credits,
     stockFavs:favs, stockFavsAt:Math.max(p.stockFavsAt||0,old&&old.stockFavsAt||0),
     stockPhone:!!(p.stockPhone||(old&&old.stockPhone)), stockPhoneAt:Math.max(p.stockPhoneAt||0,old&&old.stockPhoneAt||0),
-    pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined };
+    pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined, beyLock: old ? old.beyLock : undefined };
   saveDb(); broadcast();
   return true;
 }
@@ -473,7 +495,7 @@ function sgView(acc,byCode){ let mv=0; const holdings=Object.values(acc.holdings
       plPct:cost?+((value-cost)/cost*100).toFixed(2):0}; }).sort((a,b)=>b.value-a.value);
   const total=Math.round(acc.cash)+mv;
   const base=acc.contestBase||SG_INIT;
-  return {name:acc.name,ai:!!acc.ai,cash:Math.round(acc.cash),holdings,marketValue:mv,total,
+  return {name:acc.name,ai:!!acc.ai,cash:Math.round(acc.cash),holdings,marketValue:mv,total,seq:acc.seq||0,updatedAt:acc.updatedAt||acc.createdAt||0,
     base,retPct:+((total-base)/base*100).toFixed(2),ret:total-base,
     trades:(acc.trades||[]).slice(-20).reverse()}; }
 function sgSnapshot(acc,total){ if(Date.now()>=SG_START&&!acc.contestBase){ acc.contestBase=total; saveDb(); } }
@@ -484,6 +506,346 @@ async function sgRank(){ await sgEnsureAi(); const g=sgDb();
     return sgView(a,byCode); }).sort((a,b)=>b.total-a.total);
   rows.forEach((r,i)=>r.rank=i+1);
   return {rows,started:Date.now()>=SG_START,startAt:SG_START,init:SG_INIT}; }
+
+
+/* ===== v2.9.46 戰鬥陀螺X 玩家vs玩家（雲端配對/房間，伺服器判定） =====
+   固定下注5萬：雙方確認發射時雲端各扣5萬託管（整場只扣一次），先到4分
+   （停轉1/擊飛2/爆裂2/極限3），贏家拿回注+贏額（倍率照主管面板，預設+5萬）。
+   每局伺服器用種子模擬判定，兩邊客端用同種子重播動畫，畫面比分一致。
+   離線/逾時：未扣注直接取消不扣錢；已扣注逾時/離開=認輸，對手贏整場；
+   雙方都沒發射逾時=全額退款。房間只放記憶體，錢一律走 db 排隊存檔。 */
+/*BEYSIM-SERVER START (與 casino.js BEYSIM 同步，改配置兩邊一起改)*/
+/* 真實名稱清單：[名稱,編號,系列,版本,類型,棘輪,軸心,顏色,刃齒]
+   日版=BX/UX/CX原名（台版中文名），美版=Hasbro英文名，亞版=亞洲限定/聯名。
+   屬性照類型真實特性＋個體差異（名稱雜湊微調），軸心照真實規格。 */
+const BEY_RAW=[
+ // BX 日版
+ ['蒼龍神劍','BX-01','BX','日版','攻擊型','3-60','平頭軸 F','#e23b3b',3],
+ ['惡魔紅鐮','BX-02','BX','日版','平衡型','4-60','錐形軸 T','#3a3a4a',4],
+ ['魔導幻箭','BX-03','BX','日版','持久型','4-80','圓球軸 B','#7a4ae2',4],
+ ['騎士重盾','BX-04','BX','日版','防禦型','3-80','針軸 N','#2e9be6',6],
+ ['騎士長槍','BX-13','BX','日版','防禦型','4-80','高針軸 HN','#5a7ac8',5],
+ ['雄獅獵爪','BX-15','BX','日版','防禦型','5-60','尖點軸 P','#f2b705',5],
+ ['王蛇鞭尾','BX-16','BX','日版','持久型','5-70','圓珠軸 O','#37a85a',4],
+ ['戰犀號角','BX-19','BX','日版','防禦型','3-80','尖刺軸 S','#8a8a9a',4],
+ ['蒼龍利刃','BX-20','BX','日版','攻擊型','4-60','突進軸 R','#e86a2a',4],
+ ['惡魔鎖鏈','BX-21','BX','日版','平衡型','5-60','高錐軸 HT','#5a2a6e',5],
+ ['鳳凰飛翼','BX-23','BX','日版','攻擊型','9-60','齒輪平頭軸 GF','#e23b3b',9],
+ ['獨角刺心','BX-26','BX','日版','平衡型','5-60','齒輪尖點軸 GP','#b8c8e8',5],
+ ['鮫鯊鋒鰭','BX-14','BX','日版','攻擊型','3-60','低平頭軸 LF','#2e6ea8',3],
+ ['翼龍神翼','BX-24','BX','日版','持久型','5-80','齒輪圓球軸 GB','#37c8a8',5],
+ ['暴龍咆哮','BX-27','BX','日版','攻擊型','4-60','平頭軸 F','#a83a22',4],
+ ['蒼穹龍神','BX-28','BX','日版','攻擊型','2-60','旋風軸 C','#2456d6',2],
+ ['蒼穹龍騎士','BX-34','BX','日版','攻擊型','9-60','突進軸 R','#1a2a6e',9],
+ ['黑殼堅甲','BX-35','BX','日版','防禦型','4-60','圓點軸 D','#2a2a32',6],
+ ['巨鯨怒濤','BX-36','BX','日版','平衡型','5-80','圓珠軸 O','#2e9be6',5],
+ ['武士魂斬','BX-45','BX','日版','攻擊型','2-70','左旋軸 L','#c0272d',2],
+ ['三角強襲','BX-44','BX','日版','攻擊型','9-60','平頭軸 F','#e8a020',3],
+ ['蒼龍突擊','BX-49','BX','日版','攻擊型','4-50','自由平頭軸 FF','#e23b3b',4],
+ ['輝耀龍騎士','BX-52','BX','日版','攻擊型','6-60','左旋風軸 LC','#ffd76a',6],
+ ['凱旋極神','BX-54','BX','日版','平衡型','0-70','低尖點軸 LP','#e8e8f4',8],
+ ['猛虎利爪','BX-30','BX','日版','攻擊型','3-60','平頭軸 F','#e88a2a',3],
+ ['巨熊撕抓','BX-31','BX','日版','防禦型','5-60','針軸 N','#7a4a2a',5],
+ ['天馬九尾','BX-39','BX','日版','持久型','3-85','楔形軸 W','#f4f4ff',4],
+ ['緋紅迦樓羅','BX-38','BX','日版','平衡型','4-70','變換尖點軸 TP','#c0274a',4],
+ // UX 日版
+ ['蒼龍爆刃','UX-01','UX','日版','攻擊型','1-60','加速軸 A','#e23b3b',3],
+ ['惡魔戰鎚','UX-02','UX','日版','平衡型','3-70','六角軸 H','#4a2a3a',4],
+ ['魔導神杖','UX-03','UX','日版','持久型','5-70','圓盤圓球軸 DB','#6e3ae2',5],
+ ['忍者闇影','UX-05','UX','日版','攻擊型','1-80','金屬針軸 MN','#2a3a2a',3],
+ ['雄獅巔峰','UX-06','UX','日版','防禦型','5-60','齒輪針軸 GN','#f2b705',6],
+ ['霜輝銀狼','UX-08','UX','日版','持久型','3-80','自由圓球軸 FB','#b8d8f4',4],
+ ['武士星劍','UX-09','UX','日版','攻擊型','5-60','踢擊軸 K','#8a2a4a',5],
+ ['衝擊龍神','UX-11','UX','日版','攻擊型','9-60','左突進軸 LR','#2456d6',9],
+ ['魔像奇岩','UX-13','UX','日版','防禦型','1-60','下針軸 UN','#6e6e7a',6],
+ ['天蠍長矛','UX-14','UX','日版','平衡型','0-70','Zap軸 Z','#7a3ae2',4],
+ ['鮫鯊狂鱗','UX-15','UX','日版','攻擊型','4-50','上平頭軸 UF','#2e6ea8',2],
+ ['時鐘幻象','UX-16','UX','日版','持久型','4-55','尖刺軸 S','#c8a83a',4],
+ ['隕星龍騎士','UX-17','UX','日版','攻擊型','3-70','跳躍軸 J','#3a2a8a',3],
+ ['子彈獅鷲','UX-19','UX','日版','平衡型','-','渦輪軸 Tr','#e8a020',4],
+ ['榮耀武神','UX-20','UX','日版','攻擊型','9-60','低平頭軸 LF','#ffd76a',5],
+ ['惡魔幽冥','UX-21','UX','日版','平衡型','-','Zap軸 Z','#2a1a3a',4],
+ ['消逝路西法','UX-22','UX','日版','平衡型','-','變換軸 T','#1a1a2a',6],
+ ['鬼圈幻影','UX-12','UX','日版','持久型','4-60','六角軸 H','#9ad8c8',6],
+ ['忍者刺刀','UX-10','UX','日版','攻擊型','4-60','低平頭軸 LF','#3a6e4a',3],
+ // CX 日版
+ ['蒼龍勇氣','CX-01','CX','日版','攻擊型','S6-60','加速軸 V','#e23b3b',3],
+ ['魔導至尊','CX-02','CX','日版','持久型','R4-55','低圓珠軸 LO','#6e3ae2',4],
+ ['英仙幽冥','CX-03','CX','日版','防禦型','B6-80','楔形軸 W','#3a3a5a',6],
+ ['地獄死神','CX-05','CX','日版','平衡型','T4-70','踢擊軸 K','#2a2a32',4],
+ ['天馬爆發','CX-07','CX','日版','攻擊型','A-','變換突進軸 ATr','#f4f4ff',4],
+ ['太陽勇氣','CX-09','CX','日版','平衡型','C9-70','變換尖點軸 TP','#ffd76a',5],
+ ['月蝕幻影','CX-09','CX','日版','平衡型','D5-70','變換踢擊軸 TK','#5a5a8a',5],
+ ['帝王威能','CX-11','CX','日版','平衡型','H-','操作軸 Op','#c8a83a',8],
+ ['夜幕堡壘','CX-12','CX','日版','防禦型','GV8-70','下針軸 UN','#2a2a4a',8],
+ ['鳳凰武力','CX-20','CX','日版','平衡型','M-65','金屬錐軸 MT','#c0272d',5],
+ ['腕龍鞭打','CX-18','CX','日版','持久型','W-','NR軸','#37a85a',4],
+ ['鱷魚裂甲','CX-19','CX','日版','攻擊型','-','Q軸','#3a7a3a',4],
+ ['海妖纏繞','CX-06','CX','日版','持久型','-','圓珠軸 O','#2e8aa8',5],
+ ['地獄犬烈焰','CX-08','CX','日版','攻擊型','-','平頭軸 F','#a83a22',3],
+ ['狐狸毛刷','CX-10','CX','日版','持久型','M3-85','楔形軸 W','#e88a4a',4],
+ // 美版 Hasbro
+ ['Sword Dran 蒼龍神劍','BX-01','BX','美版','攻擊型','3-60','Flat F','#e23b3b',3],
+ ['Scythe Incendio 惡魔紅鐮','BX-02','BX','美版','平衡型','4-60','Taper T','#3a3a4a',4],
+ ['Arrow Wizard 魔導幻箭','BX-03','BX','美版','持久型','4-80','Ball B','#7a4ae2',4],
+ ['Shield Knight 騎士重盾','BX-04','BX','美版','防禦型','3-80','Needle N','#2e9be6',6],
+ ['Soar Phoenix 鳳凰飛翼','BX-23','BX','美版','攻擊型','9-60','Gear Flat GF','#e23b3b',9],
+ ['Keel Shark 鮫鯊鋒鰭','BX-14','BX','美版','攻擊型','3-60','Low Flat LF','#2e6ea8',3],
+ ['Buster Dran 蒼龍爆刃','UX-01','UX','美版','攻擊型','1-60','Accel A','#e23b3b',3],
+ ['Wand Wizard 魔導神杖','UX-03','UX','美版','持久型','5-70','Disc Ball DB','#6e3ae2',5],
+ ['Hammer Incendio 惡魔戰鎚','UX-02','UX','美版','平衡型','3-70','Hexa H','#4a2a3a',4],
+ ['Lance Knight 騎士長槍','BX-13','BX','美版','防禦型','4-80','High Needle HN','#5a7ac8',5],
+ ['Sting Unicorn 獨角刺心','BX-26','BX','美版','平衡型','5-60','Gear Point GP','#b8c8e8',5],
+ ['Gale Wyvern 翼龍神翼','BX-24','BX','美版','持久型','5-80','Gear Ball GB','#37c8a8',5],
+ ['Beat Tyranno 暴龍咆哮','BX-27','BX','美版','攻擊型','4-60','Flat F','#a83a22',4],
+ ['Dagger Dran 蒼龍利刃','BX-20','BX','美版','攻擊型','4-60','Rush R','#e86a2a',4],
+ ['Tail Viper 王蛇鞭尾','BX-16','BX','美版','持久型','5-70','Orb O','#37a85a',4],
+ ['Obsidian Shell 黑殼堅甲','BX-35','BX','美版','防禦型','4-60','Dot D','#2a2a32',6],
+ ['Savage Bear 巨熊撕抓','BX-31','BX','美版','防禦型','5-60','Needle N','#7a4a2a',5],
+ ['Tide Whale 巨鯨怒濤','BX-36','BX','美版','平衡型','5-80','Orb O','#2e9be6',5],
+ ['Rock Golem 魔像奇岩','UX-13','UX','美版','防禦型','1-60','Under Needle UN','#6e6e7a',6],
+ ['Spear Scorpio 天蠍長矛','UX-14','UX','美版','平衡型','0-70','Zap Z','#7a3ae2',4],
+ ['Circle Ghost 鬼圈幻影','UX-12','UX','美版','持久型','4-60','Hexa H','#9ad8c8',6],
+ ['Claw Leon 雄獅獵爪','BX-15','BX','美版','防禦型','5-60','Point P','#f2b705',5],
+ ['美國隊長 Captain America','BXA-03','BX','美版','防禦型','-','針軸 N','#2456d6',5],
+ ['鋼鐵人 Iron Man','BXG-29','BX','美版','平衡型','-','錐形軸 T','#c0272d',4],
+ ['終極蜘蛛人 Spider-Man','BXA-04','BX','美版','平衡型','-','尖點軸 P','#e23b3b',4],
+ ['綠惡魔 Green Goblin','BXA-04','BX','美版','攻擊型','-','平頭軸 F','#37a85a',3],
+ ['紅浩克 Red Hulk','BXA-03','BX','美版','攻擊型','-','平頭軸 F','#a81a1a',4],
+ ['薩諾斯 Thanos','BXG-29','BX','美版','平衡型','-','錐形軸 T','#7a3ae2',5],
+ ['侏羅紀暴龍 T-Rex','BXG-40','BX','美版','攻擊型','-','平頭軸 F','#7a5a2a',3],
+ ['滄龍 Mosasaurus','BXG-40','BX','美版','持久型','-','圓球軸 B','#2e6ea8',4],
+ // 亞版限定/聯名
+ ['暴風天馬','BX-00','BX','亞版','攻擊型','3-70','RA軸','#f4f4ff',4],
+ ['猛獁獠牙','BX-00','BX','亞版','平衡型','-','尖點軸 P','#c8b89a',4],
+ ['巨鱷碾碎','BX-00','BX','亞版','攻擊型','-','平頭軸 F','#3a7a3a',4],
+ ['神力聖劍','BXG-13','BX','亞版','攻擊型','3-60','齒輪平頭軸 GF','#ffd76a',3],
+ ['巨岩雄獅','BXG-20','BX','亞版','防禦型','6-80','齒輪針軸 GN','#a87a3a',6],
+ ['暴風巨神','BXG-21','BX','亞版','平衡型','2-70','融合軸 M','#8a8a9a',4],
+ ['暴風龍騎士','BXG-22','BX','亞版','攻擊型','4-60','RA軸','#2456d6',4],
+ ['雷霆天龍','BXG-07','BX','亞版','攻擊型','1-60','平頭軸 F','#e8d83a',3],
+ ['堅甲戰龜','BX-00','BX','亞版','防禦型','7-60','圓點軸 D','#37a86e',7],
+ ['金剛王','BXG-37','BX','亞版','平衡型','-','錐形軸 T','#5a4a3a',4],
+ ['天王星','BXG-37','BX','亞版','持久型','-','圓球軸 B','#2e8aa8',4],
+ ['歐比王肯諾比','BXA-05','BX','亞版','平衡型','-','錐形軸 T','#c8b89a',4],
+ ['葛里維斯將軍','BXA-05','BX','亞版','攻擊型','-','平頭軸 F','#9a9aa8',4],
+];
+const BEY_TYPE_STATS={'攻擊型':[94,54,46],'防禦型':[54,94,64],'持久型':[48,66,96],'平衡型':[76,74,74]};
+const BEY_CONFIGS=BEY_RAW.map((r,i)=>{
+ let h=0;for(const ch of r[0])h=(h*31+ch.charCodeAt(0))%997;
+ const base=BEY_TYPE_STATS[r[4]],v=n=>Math.max(35,Math.min(99,n+((h>>((n%3)*3))%9)-4));
+ return {id:'bey-'+i,name:r[0],code:r[1],series:r[2],region:r[3],type:r[4],
+  blade:r[0]+'刃',ratchet:r[5],bit:r[6],atk:v(base[0]),def:v(base[1]),sta:v(base[2]),
+  color:r[7],color2:'#ffd76a',teeth:r[8],
+  desc:r[4]==='攻擊型'?'爆發高、持久低':r[4]==='防禦型'?'守中央最穩':r[4]==='持久型'?'轉最久':'攻防持久平均'};});
+const BEY_STAKE=50000;
+function beyNewTop(cfg,side,power,rng){
+ const a=(side===0?Math.PI:0)+(rng()-0.5)*0.35; // 左邊玩家、右邊AI，發射角度有誤差
+ const rr=0.58+rng()*0.12;
+ return {cfg,x:Math.cos(a)*rr,y:Math.sin(a)*rr,
+  vx:-Math.cos(a)*0.5*(0.8+power*0.5)*(0.9+rng()*0.2),vy:(side===0?-1:1)*0.8*(0.7+power*0.6)*(0.9+rng()*0.2), // 雙方同為右旋
+  spin:84+16*power,burst:0,burstLimit:115+rng()*95,stun:0,angle:rng()*6.28,dead:false,out:false,burstDone:false};}
+function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
+ if(st.done)return st;
+ st.t+=dt;
+ const R=1,TR=0.135;
+ st.tops.forEach((tp,i)=>{
+  if(tp.dead||st.done)return;
+  const c=tp.cfg,foe=st.tops[1-i];
+  // 轉速衰減：持久越高掉越慢（攻擊型掉最快、持久型最慢）
+  tp.spin-=dt*(8.8-c.sta*0.062)*(0.55+tp.spin/130);
+  tp.angle+=dt*(6+tp.spin*0.55)*(i===0?1:-1);
+  const d=Math.hypot(tp.x,tp.y)||0.001,ux=tp.x/d,uy=tp.y/d;
+  const tx=-uy,ty=ux; // 右旋繞場方向（雙方相同）
+  // 走位：照類型真實打法（攻擊追打、防禦守中央、持久中圈繞、平衡看距離切換）
+  const fx=foe.x-tp.x,fy=foe.y-tp.y,fd=Math.hypot(fx,fy)||1;
+  let dvx=0,dvy=0,steer=2.0;
+  const maxV=0.85+c.atk*0.006;
+  if(c.type==='攻擊型'){ // 全速追打對手，繞外圈時齒輪加速
+   dvx=fx/fd*maxV+tx*0.35;dvy=fy/fd*maxV+ty*0.35;steer=2.6;
+  }else if(c.type==='防禦型'){ // 守中央，被推開慢慢回來
+   dvx=-tp.x*1.5+tx*0.22;dvy=-tp.y*1.5+ty*0.22;steer=2.4;
+  }else if(c.type==='持久型'){ // 中圈穩定繞行，避開中央省轉速
+   const want=0.52;
+   dvx=tx*0.62+ux*(want-d)*1.6;dvy=ty*0.62+uy*(want-d)*1.6;steer=1.9;
+  }else{ // 平衡型：遠了繞圈接近，近了壓上去打
+   if(fd<0.85){dvx=fx/fd*maxV*0.85+tx*0.25;dvy=fy/fd*maxV*0.85+ty*0.25}
+   else{dvx=tx*0.7-ux*Math.max(0,d-0.62)*1.4;dvy=ty*0.7-uy*Math.max(0,d-0.62)*1.4}
+   steer=2.2;
+  }
+  if(tp.stun>0){tp.stun-=dt;steer*=0.12} // 被重擊硬直：擊退飛得出去，才有擊飛/極限
+  tp.vx+=(dvx-tp.vx)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
+  tp.vy+=(dvy-tp.vy)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
+  const v2=Math.hypot(tp.vx,tp.vy),cap=maxV*1.45;
+  if(v2>cap){tp.vx*=cap/v2;tp.vy*=cap/v2}
+  tp.x+=tp.vx*dt;tp.y+=tp.vy*dt;
+  // 競技盤外牆：左右是擊飛口（Over口），其他地方彈回，攻擊型撞牆齒輪加速
+  const dd=Math.hypot(tp.x,tp.y);
+  if(dd>R-TR){
+   const ang=Math.atan2(tp.y,tp.x);
+   const overPocket=Math.min(Math.abs(ang),Math.abs(Math.abs(ang)-Math.PI))<0.34;
+   const xtremePocket=Math.abs(ang-Math.PI/2)<0.16; // 下方金色極限口（Xtreme Zone）
+   const outSpeed=(tp.vx*tp.x+tp.vy*tp.y)/(dd||1);
+   if(xtremePocket&&outSpeed>0.64&&tp.spin<98){
+    tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='極限';st.points=3;
+    st.events.push({kind:'xtreme',who:i});return;
+   }
+   if(overPocket&&outSpeed>0.62&&tp.spin<96){ // 被打進擊飛口（Over Zone）
+    tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='擊飛';st.points=2;
+    st.events.push({kind:'over',who:i});return;
+   }
+   const nx=tp.x/dd,ny=tp.y/dd;
+   tp.x=nx*(R-TR);tp.y=ny*(R-TR);
+   const vn=tp.vx*nx+tp.vy*ny;
+   if(vn>0){tp.vx-=1.72*vn*nx;tp.vy-=1.72*vn*ny;
+    tp.spin-=1.1;
+    if(c.type==='攻擊型'){ // X齒輪軌道：撞牆加速衝刺
+     tp.vx+=tx*0.55;tp.vy+=ty*0.55;st.events.push({kind:'dash',who:i});}
+   }
+  }
+  if(tp.spin<=0){tp.spin=0;tp.dead=true;st.done=true;st.finish='停轉';st.points=1;
+   // 同時停轉：爆裂累積少的那邊贏，不偏袒先後
+   st.winner=foe.spin<=0?(tp.burst<foe.burst?i:1-i):1-i;
+   st.events.push({kind:'spinout',who:st.winner===i?1-i:i});}
+ });
+ if(st.done)return st;
+ // 碰撞
+ const A=st.tops[0],B=st.tops[1];
+ const dx=B.x-A.x,dy=B.y-A.y,dist=Math.hypot(dx,dy);
+ if(dist<TR*2&&dist>0.0001){
+  const nx=dx/dist,ny=dy/dist,overlap=TR*2-dist;
+  A.x-=nx*overlap/2;A.y-=ny*overlap/2;B.x+=nx*overlap/2;B.y+=ny*overlap/2;
+  const rvx=B.vx-A.vx,rvy=B.vy-A.vy,impact=-(rvx*nx+rvy*ny);
+  if(impact>0.02){
+   const hit=(tp,foe,dir)=>{
+    const power=impact*(0.5+foe.cfg.atk/105);
+    tp.vx+=dir*nx*power*(1.25-tp.cfg.def/220);
+    tp.vy+=dir*ny*power*(1.25-tp.cfg.def/220);
+    const dmg=Math.max(0.3,impact*8*(foe.cfg.atk/(tp.cfg.def*0.5+42))-1.0);
+    tp.spin-=dmg;tp.stun=Math.max(tp.stun,impact*0.55);
+    tp.burst+=impact*22*(foe.cfg.atk/(tp.cfg.def*0.6+36))*(tp.cfg.type==='攻擊型'?1.2:1);
+   };
+   hit(A,B,-1);hit(B,A,1);
+   st.events.push({kind:'hit',x:(A.x+B.x)/2,y:(A.y+B.y)/2,power:impact});
+   // 爆裂判定：棘輪被打鬆，累積超過上限就爆開（兩邊同時超，超比較多的輸，不偏袒先後）
+   const over=[0,1].filter(i=>st.tops[i].burst>st.tops[i].burstLimit);
+   if(over.length){const loser=over.length===1?over[0]:
+     (st.tops[0].burst/st.tops[0].burstLimit>st.tops[1].burst/st.tops[1].burstLimit?0:1);
+    const tp=st.tops[loser];tp.burstDone=true;tp.dead=true;st.done=true;
+    st.winner=1-loser;st.finish='爆裂';st.points=2;st.events.push({kind:'burst',who:loser})}
+  }
+ }
+ if(!st.done&&st.t>22){ // 時間到比剩餘轉速
+  st.done=true;st.finish='判定';st.points=1;
+  st.winner=A.spin===B.spin?(rng()<0.5?0:1):(A.spin>B.spin?0:1);}
+ return st;
+}
+function beySimulate(cfgA,cfgB,powerA,powerB,rng){
+ const st={tops:[beyNewTop(cfgA,0,powerA,rng),beyNewTop(cfgB,1,powerB,rng)],
+  t:0,done:false,winner:-1,finish:'',events:[]};
+ let guard=0;
+ while(!st.done&&guard++<3000)beyStep(st,1/60,rng);
+ return st;
+}
+/*BEYSIM-SERVER END*/
+function beyRng(seed){let a=seed>>>0;return ()=>{a|=0;a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return ((t^t>>>14)>>>0)/4294967296}}
+const beyQueue=[]; // 等待配對 [{name,skin,cfgId,ts,lastSeen}]
+const beyRooms=new Map(); // roomId -> room
+function beyCfg(id){return BEY_CONFIGS.find(c=>c.id===id)||BEY_CONFIGS[0]}
+function beyRate(){const r=db.payoutRates&&db.payoutRates.bey;
+  return r==null||isNaN(Number(r))?1:Math.max(0,Math.min(2,Number(r)))}
+function beyLockBalance(name){const rec=db.players[norm(name)];if(!rec)return;
+  rec.ts=Date.now();rec.beyLock={ts:rec.ts,until:Date.now()+10*60*1000,
+    balanceAfter:Math.round(rec.balance)}}
+async function beySettleRoom(room,winnerIdx,reason){
+  if(room.settled)return;room.settled=true;room.winner=winnerIdx;room.settleReason=reason||'';
+  if(room.escrow){const win=room.players[winnerIdx];
+    const rec=db.players[norm(win.name)];
+    const net=Math.round(BEY_STAKE*beyRate());room.net=net;
+    if(rec){rec.balance=Math.round(rec.balance)+BEY_STAKE+net;beyLockBalance(win.name)}
+    room.players.forEach(pl=>beyLockBalance(pl.name));
+    await saveDbNow().catch(()=>{});broadcast();}
+}
+async function beyRefundRoom(room,reason){
+  if(room.settled)return;room.settled=true;room.winner=-1;room.settleReason=reason||'';
+  if(room.escrow){room.escrow=false;
+    room.players.forEach(pl=>{const rec=db.players[norm(pl.name)];
+      if(rec){rec.balance=Math.round(rec.balance)+BEY_STAKE;beyLockBalance(pl.name)}});
+    await saveDbNow().catch(()=>{});broadcast();}
+}
+async function beyTick(){ // 逾時處理：每個陀螺請求與定時器都跑
+  const now=Date.now();
+  for(let i=beyQueue.length-1;i>=0;i--)
+    if(now-beyQueue[i].lastSeen>20000)beyQueue.splice(i,1);
+  for(const room of [...beyRooms.values()]){
+    if(room.phase==='pick'&&now>room.deadline){
+      const sub=room.players.map((p,i)=>p.power!=null?i:-1).filter(i=>i>=0);
+      if(!room.escrow){room.phase='aborted';room.abortReason='對手逾時，這場取消，沒扣錢';room.doneAt=now}
+      else if(sub.length===1){room.phase='done';room.doneAt=now;
+        await beySettleRoom(room,sub[0],'對手逾時認輸')}
+      else{room.phase='aborted';room.abortReason='雙方都沒發射，注金全額退回';room.doneAt=now;
+        await beyRefundRoom(room,'雙方逾時退款')}
+    }else if(room.phase==='battle'&&now>room.deadline){
+      if(room.final){room.phase='done';room.doneAt=now}
+      else beyNextRound(room);
+    }else if((room.phase==='done'||room.phase==='aborted')&&now-(room.doneAt||now)>10*60*1000){
+      beyRooms.delete(room.id);
+    }
+  }
+}
+function beyNextRound(room){
+  room.round++;room.phase='pick';room.result=null;
+  room.players.forEach(p=>{p.power=null;p.ack=false});
+  room.deadline=Date.now()+60000;
+}
+function beyRoomOf(name){const k=norm(name);
+  for(const room of beyRooms.values())
+    if(room.players.some(p=>norm(p.name)===k))return room;
+  return null}
+function beyView(room,name){
+  const myIndex=room.players.findIndex(p=>norm(p.name)===norm(name));
+  const rec=db.players[norm(name)];
+  return {state:'room',room:{id:room.id,phase:room.phase,round:room.round,
+    score:room.score.slice(),myIndex,escrow:!!room.escrow,final:!!room.final,
+    winner:room.phase==='done'?room.winner:-1,
+    winnerName:room.phase==='done'&&room.winner>=0?room.players[room.winner].name:'',
+    net:room.net!=null?room.net:Math.round(BEY_STAKE*beyRate()),
+    abortReason:room.abortReason||'',settleReason:room.settleReason||'',
+    deadline:room.deadline,serverTime:Date.now(),
+    myBalance:rec?Math.round(rec.balance):null,
+    players:room.players.map(p=>({name:p.name,skin:p.skin,cfgId:p.cfgId,
+      submitted:p.power!=null})) ,
+    result:room.result?{round:room.result.round,seed:room.result.seed,
+      winner:room.result.winner,finish:room.result.finish,points:room.result.points,
+      powers:room.result.powers,cfgIds:room.result.cfgIds,
+      score:room.result.score.slice(),final:!!room.final}:null}};
+}
+async function beyStartRound(room){ // 雙方都提交發射：扣注(只一次)+伺服器模擬判定
+  if(!room.escrow){
+    for(const pl of room.players){const rec=db.players[norm(pl.name)];
+      if(!rec||Math.round(rec.balance)<BEY_STAKE){
+        room.phase='aborted';room.doneAt=Date.now();
+        room.abortReason=pl.name+' 錢不夠下注，這場取消，沒扣錢';
+        room.players.forEach(p=>p.power=null);return}}
+    room.players.forEach(pl=>{const rec=db.players[norm(pl.name)];
+      rec.balance=Math.round(rec.balance)-BEY_STAKE;beyLockBalance(pl.name)});
+    room.escrow=true;await saveDbNow().catch(()=>{});broadcast();
+  }
+  const seed=crypto.randomBytes(4).readUInt32LE(0);
+  const cfgA=beyCfg(room.players[0].cfgId),cfgB=beyCfg(room.players[1].cfgId);
+  const st=beySimulate(cfgA,cfgB,room.players[0].power,room.players[1].power,beyRng(seed));
+  room.score[st.winner]+=st.points||1;
+  room.final=room.score[0]>=4||room.score[1]>=4;
+  room.result={round:room.round,seed,winner:st.winner,finish:st.finish,
+    points:st.points||1,powers:[room.players[0].power,room.players[1].power],
+    cfgIds:[cfgA.id,cfgB.id],score:room.score.slice()};
+  room.phase='battle';room.deadline=Date.now()+45000;
+  room.players.forEach(p=>p.ack=false);
+  if(room.final)await beySettleRoom(room,room.score[0]>=4?0:1,'先到4分');
+}
+setInterval(()=>{beyTick().catch(()=>{})},5000);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -531,7 +893,7 @@ const server = http.createServer(async (req, res) => {
       balance, stats: body.stats || null, ts: Math.max(Date.now(), body.ts || 0), credits,
       stockFavs:(old&&old.stockFavs)||[], stockFavsAt:(old&&old.stockFavsAt)||0,
       stockPhone:!!(old&&old.stockPhone), stockPhoneAt:(old&&old.stockPhoneAt)||0,
-      pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined };
+      pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined, beyLock: old ? old.beyLock : undefined };
     saveDb(); broadcast();
     return sendJson(res, { ok:true, repaired:true, player:publicPlayer(db.players[k]) });
   }
@@ -542,7 +904,7 @@ const server = http.createServer(async (req, res) => {
     if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
     const clamp=v=>Math.max(0,Math.min(2,v==null||isNaN(Number(v))?1:Number(v)));
-    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire','blackjack','dicebig','dicesum','dicetriple']; // v2.9.38 骰子三台倍率
+    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire','blackjack','dicebig','dicesum','dicetriple','bey']; // v2.9.46 陀螺倍率也同步雲端
     db.payoutRates = { ts:Date.now() };
     keys.forEach(k=>db.payoutRates[k]=clamp(body[k])); // v2.9.33 所有機台倍率 0%–200%
     saveDb(); broadcast();
@@ -650,7 +1012,7 @@ const server = http.createServer(async (req, res) => {
         ? makeToken(body.name, db.players[norm(body.name)]) : undefined });
     }
     const r2 = upsertPlayer(body, body.authToken);
-    if (r2 === true) return sendJson(res, { ok: true });
+    if (r2 === true) { await saveDbNow().catch(()=>{}); return sendJson(res, { ok: true }); } // v2.9.44 錢包結算等存好才回
     return sendJson(res, { ok: false, error: r2,
       player: db.players[norm(body.name)] ? publicPlayer(db.players[norm(body.name)]) : null },
       r2 === 'unauthorized' ? 401 : 409);
@@ -684,7 +1046,7 @@ const server = http.createServer(async (req, res) => {
       gameName:'管理員改金幣', mode, players:[trec.name], profileName:trec.name,
       balance:after, winner:-1, result:'draw', score:'', durationSec:0, moves:0, adminLog:log });
     if (db.records.length > 1000) db.records = db.records.slice(-1000);
-    saveDb(); broadcast();
+    broadcast(); await saveDbNow().catch(()=>{}); // v2.9.44 管理員改金幣立刻存
     return sendJson(res, { ok:true, player:publicPlayer(trec), grant, log,
       adminLog:db.adminLog.slice(-20).reverse() });
   }
@@ -763,7 +1125,7 @@ const server = http.createServer(async (req, res) => {
     if(body.gone)presenceMap.delete(pid);
     else{const num=(v,lo,hi)=>{v=Number(v);return isFinite(v)?Math.max(lo,Math.min(hi,Math.round(v))):undefined};
       presenceMap.set(pid,{presenceId:pid,name,skin:String(body.skin||'jj').slice(0,40),
-      at:String(body.at||'').slice(0,24),x:num(body.x,0,4000),y:num(body.y,0,6000),
+      at:String(body.at||'').slice(0,24),x:num(body.x,0,4000),y:num(body.y,0,7000),
       face:body.face===-1?-1:1,dir:num(body.dir,0,7),moving:!!body.moving,
       balance:num(body.balance,0,999999999),ts:Date.now()})}
     return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings(),promo:currentPromo()});
@@ -786,6 +1148,7 @@ const server = http.createServer(async (req, res) => {
     if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
     if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
     const acc = sgAccount(name);
+    await saveDbNow().catch(()=>{}); // v2.9.44 開戶立刻存雲端
     const byCode = await sgQuotesFor([acc]);
     const v = sgView(acc, byCode); sgSnapshot(acc, v.total);
     return sendJson(res, { ok:true, account: sgView(acc, byCode),
@@ -802,6 +1165,11 @@ const server = http.createServer(async (req, res) => {
     if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
     if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
     const acc = sgAccount(name);
+    const tradeId = String(body.tradeId || '').slice(0, 80);
+    if (tradeId && (acc.trades||[]).some(t=>t.id===tradeId)) { // v2.9.44 同一筆重送不重複成交
+      const byDup = await sgQuotesFor([acc]);
+      return sendJson(res, { ok:true, duplicate:true, account: sgView(acc, byDup) });
+    }
     const byCode0 = await sgQuotesFor([acc]); sgSnapshot(acc, sgView(acc, byCode0).total);
     const q = await twseQuotes([code]);
     const quote = q.quotes.find(x => x.code === code);
@@ -817,7 +1185,8 @@ const server = http.createServer(async (req, res) => {
       const h = acc.holdings[code] || { code, name: quote.name, shares: 0, avgCost: 0 };
       h.avgCost = +(((h.avgCost * h.shares) + amt) / (h.shares + shares)).toFixed(2);
       h.shares += shares; h.name = quote.name; acc.holdings[code] = h;
-      acc.trades.push({ ts:Date.now(), side, code, name:quote.name, shares, price, fee });
+      acc.seq=(acc.seq||0)+1; acc.updatedAt=Date.now();
+      acc.trades.push({ id:tradeId||undefined, seq:acc.seq, ts:acc.updatedAt, side, code, name:quote.name, shares, price, fee });
     } else {
       const h = acc.holdings[code];
       if (!h || h.shares < shares) return sendJson(res, { ok:false, error:'no-shares',
@@ -826,12 +1195,15 @@ const server = http.createServer(async (req, res) => {
       const gain = Math.round(amt) - fee - tax;
       acc.cash += gain; h.shares -= shares;
       if (h.shares <= 0) delete acc.holdings[code];
-      acc.trades.push({ ts:Date.now(), side, code, name:quote.name, shares, price, fee, tax });
-      acc.trades = acc.trades.slice(-200); saveDb();
+      acc.seq=(acc.seq||0)+1; acc.updatedAt=Date.now();
+      acc.trades.push({ id:tradeId||undefined, seq:acc.seq, ts:acc.updatedAt, side, code, name:quote.name, shares, price, fee, tax });
+      acc.trades = acc.trades.slice(-200);
+      try{ await saveDbNow(); }catch(e){ return sendJson(res,{ok:false,error:'save-fail',msg:'雲端存檔中，再按一次確認（同一筆不會重複成交）'},503); } // v2.9.44 等存好才回成交
       const byCode = await sgQuotesFor([acc]);
       return sendJson(res, { ok:true, price, fee, tax, gain, account: sgView(acc, byCode) });
     }
-    acc.trades = acc.trades.slice(-200); saveDb();
+    acc.trades = acc.trades.slice(-200);
+    try{ await saveDbNow(); }catch(e){ return sendJson(res,{ok:false,error:'save-fail',msg:'雲端存檔中，再按一次確認（同一筆不會重複成交）'},503); } // v2.9.44 等存好才回成交
     const byCode = await sgQuotesFor([acc]);
     return sendJson(res, { ok:true, price, fee, account: sgView(acc, byCode) });
   }
@@ -849,7 +1221,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.43' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.46' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -906,9 +1278,109 @@ const server = http.createServer(async (req, res) => {
         if (rr !== true) db.records.pop();
       }
       delete e.authToken; // token 不存進紀錄
-      saveDb();
+      await saveDbNow().catch(()=>{}); // v2.9.44 錢包快照等存好
     }
     return sendJson(res, { ok: true });
+  }
+
+  if (p.startsWith('/api/bey/') && req.method === 'POST') { // v2.9.46 陀螺PvP配對/房間
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const rec = db.players[norm(name)];
+    if (!name || isBanned(name) || !rec || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'unauthorized',
+        msg:'先登入賭城帳號才能玩家對戰' }, 401);
+    await beyTick();
+    const act = p.slice('/api/bey/'.length);
+    const cfgId = beyCfg(String(body.cfgId || '')).id;
+    const skin = String(body.skin || rec.skin || 'jj').slice(0, 40);
+    if (act === 'queue') {
+      let room = beyRoomOf(name);
+      if (room && (room.phase === 'done' || room.phase === 'aborted')) {
+        beyRooms.delete(room.id); room = null; // 上一場結束，重新排隊
+      }
+      if (room) { const me = room.players.find(pl=>norm(pl.name)===norm(name));
+        me.lastSeen = Date.now(); if (room.phase==='pick' && me.power==null) me.cfgId = cfgId;
+        return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
+      if (Math.round(rec.balance) < BEY_STAKE)
+        return sendJson(res, { ok:false, error:'no-money',
+          msg:'錢不夠下注 $50,000，先補滿或跟AI打' }, 409);
+      const qi = beyQueue.findIndex(q=>norm(q.name)===norm(name));
+      if (qi >= 0) { beyQueue[qi].lastSeen = Date.now(); beyQueue[qi].cfgId = cfgId;
+        beyQueue[qi].skin = skin;
+        return sendJson(res, { ok:true, state:'waiting', waiting:beyQueue.length }); }
+      const other = beyQueue.shift();
+      if (!other) { beyQueue.push({ name, skin, cfgId, ts:Date.now(), lastSeen:Date.now() });
+        return sendJson(res, { ok:true, state:'waiting', waiting:1 }); }
+      room = { id:'bey-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
+        phase:'pick', round:1, score:[0,0], escrow:false, settled:false, final:false,
+        result:null, winner:-1, deadline:Date.now()+90000, createdAt:Date.now(),
+        players:[{ name:other.name, skin:other.skin, cfgId:other.cfgId, power:null,
+                   ack:false, lastSeen:other.lastSeen },
+                 { name, skin, cfgId, power:null, ack:false, lastSeen:Date.now() }] };
+      beyRooms.set(room.id, room);
+      return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
+    }
+    if (act === 'poll') {
+      const room = beyRoomOf(name);
+      if (room) { room.players.find(pl=>norm(pl.name)===norm(name)).lastSeen = Date.now();
+        return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
+      const q = beyQueue.find(q2=>norm(q2.name)===norm(name));
+      if (q) { q.lastSeen = Date.now();
+        return sendJson(res, { ok:true, state:'waiting', waiting:beyQueue.length }); }
+      return sendJson(res, { ok:true, state:'none' });
+    }
+    if (act === 'pick') {
+      const room = beyRoomOf(name);
+      if (room && room.phase === 'pick') {
+        const me = room.players.find(pl=>norm(pl.name)===norm(name));
+        me.lastSeen = Date.now(); if (me.power == null) me.cfgId = cfgId;
+        return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
+      const q = beyQueue.find(q2=>norm(q2.name)===norm(name));
+      if (q) { q.cfgId = cfgId; q.lastSeen = Date.now();
+        return sendJson(res, { ok:true, state:'waiting', waiting:beyQueue.length }); }
+      return sendJson(res, { ok:true, state:'none' });
+    }
+    if (act === 'launch') {
+      const room = beyRoomOf(name);
+      if (!room || room.phase !== 'pick')
+        return sendJson(res, { ok:false, error:'no-room', msg:'房間已結束，重新排隊' }, 409);
+      const me = room.players.find(pl=>norm(pl.name)===norm(name));
+      me.lastSeen = Date.now();
+      if (me.power == null) { // 同一局重送不重複判定
+        me.cfgId = cfgId;
+        me.power = Math.max(0.35, Math.min(1, Number(body.power) || 0.85));
+        if (room.players.every(pl=>pl.power != null)) await beyStartRound(room);
+      }
+      return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
+    }
+    if (act === 'ack') {
+      const room = beyRoomOf(name);
+      if (!room) return sendJson(res, { ok:true, state:'none' });
+      const me = room.players.find(pl=>norm(pl.name)===norm(name));
+      me.lastSeen = Date.now();
+      if (room.phase === 'battle') { me.ack = true;
+        if (room.players.every(pl=>pl.ack)) {
+          if (room.final) { room.phase='done'; room.doneAt=Date.now(); }
+          else beyNextRound(room); } }
+      return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
+    }
+    if (act === 'leave') {
+      const qi = beyQueue.findIndex(q=>norm(q.name)===norm(name));
+      if (qi >= 0) beyQueue.splice(qi, 1);
+      const room = beyRoomOf(name);
+      if (!room) return sendJson(res, { ok:true, state:'none' });
+      const myIdx = room.players.findIndex(pl=>norm(pl.name)===norm(name));
+      if (room.phase === 'pick' && !room.escrow) {
+        room.phase='aborted'; room.doneAt=Date.now();
+        room.abortReason=name+' 離開了，這場取消，沒扣錢';
+      } else if (room.phase === 'pick' && room.escrow) {
+        room.phase='done'; room.doneAt=Date.now();
+        await beySettleRoom(room, 1-myIdx, name+' 認輸離開');
+      } // battle/done/aborted：結果已定，離開不影響結算
+      return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
+    }
+    return sendJson(res, { ok:false, error:'bad-act' }, 400);
   }
   if (p === '/api/cup' && req.method === 'GET') return sendJson(res, { ok: true, cup: null, updatedAt: 0 });
   if (p.startsWith('/api/')) return sendJson(res, { ok: false, cloud: true, error: 'cloud-no-room' });

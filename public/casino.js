@@ -14,7 +14,8 @@ const RATE_DEFS=[['slot','🎰 拉霸機','拉霸機'],['mari','🍎 小瑪莉',
  ['ghost','👻 抽鬼牌','抽鬼牌'],['solitaire','🃏 接龍','接龍'],
  ['blackjack','🃏 21點','21點'],
  ['dicebig','🎲 骰子猜大小','骰子猜大小'],['dicesum','🎲 骰子猜點數','骰子猜點數'],
- ['dicetriple','🎲 骰子豹子','骰子豹子']]; // v2.9.39 骰子三台倍率 0%–200%
+ ['dicetriple','🎲 骰子豹子','骰子豹子'],
+ ['bey','🌀 戰鬥陀螺X','戰鬥陀螺X']]; // v2.9.45 戰鬥陀螺X倍率 0%–200%
 const clampRate=v=>Math.max(0,Math.min(2,Math.round((v==null||isNaN(Number(v))?1:Number(v))*100)/100));
 function defaultRates(){const o={};RATE_DEFS.forEach(d=>o[d[0]]=1);return o}
 function normRates(src){const o=defaultRates();
@@ -159,7 +160,8 @@ function saveWallet(){
 }
 function markWalletSynced(){wallet.pendingSync=false;
  try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){}}
-function syncProfileToHost(keepalive){try{cloudSyncNow(false)}catch(e){}
+function syncProfileToHost(keepalive){if(window.__beyPvpLock)return; // v2.9.46 PvP託管中不准舊錢包上傳蓋掉扣注
+ try{cloudSyncNow(false)}catch(e){}
  try{
   const entry={id:'casino-profile-'+normName(curName)+'-'+(wallet.updatedAt||Date.now()),ts:wallet.updatedAt||Date.now(),
    gameId:'casino-profile',gameName:'賭城錢包',mode:'錢包',players:[curName],
@@ -248,7 +250,7 @@ function settleOnce(key,amt,formula,label){
  return applied;
 }
 /* v2.5.8 排行榜明細：真人逐局記錄（本週起，過去沒記錄的不假裝） */
-const STAT_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點','骰子猜大小','骰子猜點數','骰子豹子'];
+const STAT_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點','骰子猜大小','骰子猜點數','骰子豹子','戰鬥陀螺X'];
 function gameFromLabel(label){const t=String(label||'');
  for(const g of STAT_GAMES)if(t.includes(g))return g;
  return null}
@@ -318,7 +320,7 @@ window.__maybeCompensate278=maybeCompensate278;
 if(nameConfirmed)maybeCompensate278(1500);
 
 /* ---------- 賭城場景 ---------- */
-const W=2600,H=5650; // v2.9.39 加骰子區一列，場地再加高 // v2.9.21 場地加大：桌距拉開、走道更寬
+const W=2600,H=6170; // v2.9.46 陀螺競技場放空加大，下方區域整體下移 // v2.9.21 場地加大：桌距拉開、走道更寬
 // type: chess(休閒,不算錢) train(練功段位,不算錢) cup(盃賽算錢) money(麻將/撲克算錢) texas(買入) slot counter
 const TABLES=[
  // 櫃檯區（最上面）
@@ -352,6 +354,7 @@ const SLOT_Y=2860;
 const slots=[210,600,1500,1890].map((x,i)=>({id:'slot'+i,name:'拉霸機',sub:'🎰 拉霸區',icon:'🎰',
  x:x,y:SLOT_Y,w:210,h:190,kind:'slot',color:['#8a1f3a','#1f4a8a','#3a6e1f','#5a1f7a'][i]}));
 const mariTable={id:'mari',name:'小瑪莉台',sub:'🍎 經典水果機',icon:'🍎',x:1050,y:SLOT_Y,w:340,h:200,kind:'mari',color:'#8a5a10'};
+const beyTable={id:'bey',name:'戰鬥陀螺X',sub:'🌀 玩家vs玩家・固定下注5萬',icon:'🌀',x:1050,y:3200,w:760,h:320,kind:'bey',color:'#1f4a8a'}; // v2.9.46 競技場加大
 const wardrobe={id:'wardrobe',name:'換角色',sub:'👕 更衣室・換外觀',icon:'👕',x:420,y:3200,w:320,h:140,kind:'wardrobe',color:'#7d3c98'};
 const arenaDoor={id:'arena',name:'練功房',sub:'⚔️ 打怪賺錢・一隻$100',icon:'⚔️',x:1680,y:3200,w:360,h:150,kind:'arena',color:'#8a1f1f'};
 const boardSign={id:'leaderboard',name:'排行榜',sub:'🏆 錢最多前10名・每週一結算',icon:'🏆',x:1050,y:3200,w:320,h:140,kind:'board',color:'#8a5a10'};
@@ -407,11 +410,11 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2939'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2939'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2946'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2946'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
-const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
+const ALL=TABLES.concat(slots,[mariTable,beyTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
 /* v2.9.21 場地加大重排：欄距 690→870、行距 380→500，走道更寬不擠 */
 (function(){
  const col={360:430,1050:1300,1740:2170};
@@ -420,11 +423,12 @@ const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,of
  slots.forEach((s,i)=>{s.x=[260,720,1880,2340][i];s.y=4020});
  mariTable.x=1300;mariTable.y=4020;
  wardrobe.x=430;wardrobe.y=4450;boardSign.x=1300;boardSign.y=4450;arenaDoor.x=2170;arenaDoor.y=4450;
- jukebox.x=1080;jukebox.y=5050;statue.x=1750;statue.y=4680; // v2.9.22 點唱機移股票室右側空位：不擋排行榜看板/股票門/中央走道
- STOCK.x=60;STOCK.y=4880;OFFICE.x=1780;OFFICE.y=4880;
- stockWall.x=370;stockWall.y=4970;stockPc.x=370;stockPc.y=5160;stockNpc.x=588;stockNpc.y=5202;
- officeCctv.x=1950;officeCctv.y=5055;officeMgr.x=2250;officeMgr.y=5055;
- PORTALS.forEach((pt,i)=>{pt.x=[430,1300,2170][i];pt.y=5420});
+ beyTable.x=1300;beyTable.y=4980; // v2.9.46 競技場獨佔一列放空：排行榜下方、左右走道寬、標籤不重疊
+ jukebox.x=1080;jukebox.y=5570;statue.x=2050;statue.y=5150; // v2.9.46 雕像/點唱機移開競技場周圍
+ STOCK.x=60;STOCK.y=5400;OFFICE.x=1780;OFFICE.y=5400;
+ stockWall.x=370;stockWall.y=5490;stockPc.x=370;stockPc.y=5680;stockNpc.x=588;stockNpc.y=5722;
+ officeCctv.x=1950;officeCctv.y=5575;officeMgr.x=2250;officeMgr.y=5575;
+ PORTALS.forEach((pt,i)=>{pt.x=[430,1300,2170][i];pt.y=5940});
 })();
 const TRAIN_GAMES=[['xiangqi','明棋'],['banqi','暗棋'],['gomoku','五子棋'],['chess','西洋棋'],['go','圍棋'],['reversi','黑白棋']];
 let trainSel='xiangqi';
@@ -525,7 +529,7 @@ seatNpc(mariTable.x+230,mariTable.y+120,-1);
 [150,270,390,510].forEach(x=>{const n=mkNpc(x,3545,true);n.face=1;n.dir=n.dirTarget=6;n.bubble='📈';npcs.push(n)});
 [210,450].forEach(x=>{const n=mkNpc(x,3665,true);n.face=-1;n.dir=n.dirTarget=6;n.bubble='💰';npcs.push(n)});
 // 走動客人（照預覽圖密度）
-const AISLE_X=[140,865,1735,2460],AISLE_Y=[770,1270,1770,2270,2770,3270,3750];
+const AISLE_X=[140,865,1735,2460],AISLE_Y=[770,1270,1770,2270,2770,3270,3750,4620,5200]; // v2.9.46 競技場上下走道
 for(let i=0;i<15;i++){const n=mkNpc(AISLE_X[i%4],AISLE_Y[i%7],false,true);
  n.tx=AISLE_X[(i+1)%4];n.ty=AISLE_Y[(i+3)%7];npcs.push(n)}
 // 碰撞只擋桌腳/機台底座，路與牆邊都走得到
@@ -800,6 +804,23 @@ function drawTable(ctx,t,time){
     P.forEach(p=>{ctx.beginPath();ctx.arc(dx+p[0],dy+p[1],5,0,7);ctx.fill()})});
    ctx.fillStyle='#ffe27a';ctx.font='900 34px sans-serif';ctx.shadowColor='#000';ctx.shadowBlur=6;
    ctx.fillText(t.act==='big'?'大小':t.act==='sum'?'點數':'豹子',t.x,t.y+58);ctx.shadowBlur=0;}
+  if(t.kind==='bey'){ // v2.9.46 大競技場徽章（兩顆陀螺＋競技盤，照場地寬度放大）
+   const brx=t.w*0.36,bry=t.h*0.30;
+   ctx.fillStyle='#123a6e';ctx.beginPath();ctx.ellipse(t.x,t.y-24,brx,bry,0,0,7);ctx.fill();
+   ctx.strokeStyle='#ffd76a';ctx.lineWidth=7;ctx.stroke();
+   ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=4;
+   ctx.beginPath();ctx.ellipse(t.x,t.y-24,brx*0.64,bry*0.62,0,0,7);ctx.stroke();
+   ctx.strokeStyle='rgba(255,215,106,.65)';ctx.lineWidth=5;ctx.setLineDash([16,11]);
+   ctx.beginPath();ctx.ellipse(t.x,t.y-24,brx*0.86,bry*0.84,0,0,7);ctx.stroke();ctx.setLineDash([]);
+   [[-0.42,'#e23b3b'],[0.42,'#2e9be6']].forEach((c,i)=>{
+    const cx=t.x+c[0]*brx,cy=t.y-28,rot=time*(i?-9:9),tr=brx*0.20;
+    for(let k=0;k<8;k++){const a=rot+k*Math.PI/4;
+     pxR(ctx,cx+Math.cos(a)*tr*0.9-tr*0.26,cy+Math.sin(a)*tr*0.4-tr*0.2,tr*0.52,tr*0.4,c[1])}
+    ctx.fillStyle=c[1];ctx.beginPath();ctx.ellipse(cx,cy,tr,tr*0.5,0,0,7);ctx.fill();
+    ctx.fillStyle='#ffd76a';ctx.beginPath();ctx.ellipse(cx,cy,tr*0.44,tr*0.24,0,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(cx,cy,tr*0.15,0,7);ctx.fill();});
+   ctx.fillStyle='#ffe27a';ctx.font='900 46px sans-serif';ctx.shadowColor='#000';ctx.shadowBlur=6;
+   ctx.fillText('戰鬥陀螺X',t.x,t.y+bry+52);ctx.shadowBlur=0;}
   // 前排椅子
   drawSprite(ctx,'chair',t.x-t.w/2+34,baseY+52,86,false);
   drawSprite(ctx,'chair',t.x+t.w/2-24,baseY+52,86,true);
@@ -1439,10 +1460,13 @@ async function sgFetch(path,body){const base=cloudBase()||'https://jj-casino.onr
  const r=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined},body))}:{});
  return r.json()}
+function sgSetCache(acc){ // v2.9.44 舊回應(序號較小)不准蓋掉剛成交的新庫存
+ if(!acc)return; if(sgAccountCache&&(acc.seq||0)<(sgAccountCache.seq||0))return;
+ sgAccountCache=acc}
 async function loadStockGame(){const el=$('stkGame');if(!el)return;
  try{const j=await sgFetch('/api/stock/account',{});
   if(!j.ok)throw new Error(j.error||'fail');
-  sgAccountCache=j.account;sgStarted=j.started;renderStockGame();
+  sgSetCache(j.account);sgStarted=j.started;renderStockGame();
  }catch(e){el.innerHTML='<div class="mgrNote">🪙 J幣股票比賽連不上雲端，連上後再開一次</div>'}}
 function renderStockGame(){const el=$('stkGame'),a=sgAccountCache;if(!el||!a)return;
  const plCol=a.ret>0?'#ff4d4d':a.ret<0?'#37e08a':'#ffe9b8';
@@ -1507,9 +1531,13 @@ function openTradeDialog(side,code,name,price,ownShares){
  $('sgConfirm').onclick=async()=>{const sh=shares();
   if(!(sh>0)){$('sgMsg').textContent='先輸入股數';return}
   $('sgConfirm').disabled=true;$('sgMsg').textContent='成交中…';
-  try{const j=await sgFetch('/api/stock/trade',{code,side,shares:sh});
+  const tradeId='t-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10); // v2.9.44 交易序號，重送不重複成交
+  try{let j=null;
+   for(let i=0;i<3;i++){ try{j=await sgFetch('/api/stock/trade',{code,side,shares:sh,tradeId});break}
+    catch(e){ if(i===2)throw e; $('sgMsg').textContent='存檔中，重試同一筆…';
+     await new Promise(r=>setTimeout(r,800)) } }
    if(!j.ok){$('sgMsg').textContent=j.msg||'成交失敗，再試一次';$('sgConfirm').disabled=false;return}
-   sgAccountCache=j.account;el.classList.remove('on');sfx('win');renderStockGame();
+   sgSetCache(j.account);el.classList.remove('on');sfx('win');renderStockGame();
    toast('<div class="settleAmt win">'+(side==='buy'?'🟥 買進成功':'🟩 賣出成功')+'</div>'
     +'<div class="settleLabel">'+code+' '+escHtml(name)+' '+sh.toLocaleString()+'股 @'+stkFmt(j.price)+'</div>'
     +'<div class="settleFormula">J幣餘額 '+jfmt(j.account.cash)+'・總資產 '+jfmt(j.account.total)+'</div>',5200);
@@ -1830,7 +1858,7 @@ function machinePayoutReport(){
   Object.keys(dg).filter(k=>k>=mon).forEach(k=>Object.keys(dg[k]||{}).forEach(g2=>add(g2,dg[k][g2],'week')));
   Object.keys(dg).filter(k=>k>=monthStart).forEach(k=>Object.keys(dg[k]||{}).forEach(g2=>add(g2,dg[k][g2],'month')));
  });
- const machines=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點','骰子猜大小','骰子猜點數','骰子豹子'];
+ const machines=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點','骰子猜大小','骰子猜點數','骰子豹子','戰鬥陀螺X'];
  return machines.filter(m=>tot[m]&&tot[m].n>0)
   .map(m=>Object.assign({name:m},tot[m])) // net>0：玩家贏＝賭城賠出去；net<0：賭城賺
   .sort((a,b)=>b.net-a.net);
@@ -1922,7 +1950,7 @@ function mgrChatReply(raw){
   const totP=rows.reduce((s2,r)=>s2+profit(r),0),totN=rows.reduce((s2,r)=>s2+r.n,0);
   return{html:'老闆放心，我查過帳了：全部機台合計<b>'+money(totP)+'</b>，共 '+totN+' 局。最賺的是'+byProfit[0].name+'（'+money(profit(byProfit[0]))+'），賠最多的是'+rows[0].name+'（'+money(profit(rows[0]))+'）。'+(totP>=0?'賭場是賺錢的，不會倒閉。':'目前是賠的，建議'+mp.desc+'。要我照建議調整嗎？'),askAdjust:totP<0};
  }
- const machineHit=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點','骰子猜大小','骰子猜點數','骰子豹子']
+ const machineHit=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點','骰子猜大小','骰子猜點數','骰子豹子','戰鬥陀螺X']
   .find(m=>q.includes(m)||(m==='拉霸機'&&/拉霸|拉bar/i.test(q))||(m==='德州撲克'&&/德州/.test(q)));
  if(machineHit&&/賺|賠|虧|多少|幾局|營收|獲利/.test(q)&&!/倍率|賠率/.test(q)){
   const r=rows.find(x=>x.name===machineHit);
@@ -2662,7 +2690,7 @@ function loopFrame(ts){
  drawCrispOverlay(ctx,vw,vh,ts/1000,scale);
 }
 function showCasino(atTableId){
- ['lobby','gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','recordsScreen','slotScreen','mariScreen','arenaScreen','bjScreen','diceScreen']
+ ['lobby','gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','recordsScreen','slotScreen','mariScreen','arenaScreen','bjScreen','diceScreen','beyScreen']
   .forEach(id=>{const el=$(id);if(el)el.classList.add('hidden')});
  const cs=$('casinoScreen');if(cs)cs.classList.remove('hidden');
  if(atTableId){const t=ALL.find(x=>x.id===atTableId);
@@ -2697,7 +2725,7 @@ function mergePresence(records,selfId,now){
 window.__mergePresence=mergePresence;
 function currentAt(){
  const vis=id=>{const e=$(id);return e&&!e.classList.contains('hidden')};
- if(vis('diceScreen'))return'骰子桌'; if(vis('bjScreen'))return'21點桌'; if(vis('arenaScreen'))return'練功房'; if(vis('mariScreen'))return'小瑪莉台'; if(vis('slotScreen'))return'拉霸機';
+ if(vis('beyScreen'))return'戰鬥陀螺X'; if(vis('diceScreen'))return'骰子桌'; if(vis('bjScreen'))return'21點桌'; if(vis('arenaScreen'))return'練功房'; if(vis('mariScreen'))return'小瑪莉台'; if(vis('slotScreen'))return'拉霸機';
  if(vis('pokerScreen'))return'撲克桌'; if(vis('mahjongScreen'))return'麻將桌';
  if(vis('gameScreen'))return'棋桌'; if(vis('casinoScreen'))return'';
  return'';
@@ -3068,14 +3096,14 @@ const RANDOM_BC_LINES=[
 let randomBcRecent=[];
 /* v2.9.14 福利buff：隨機廣播抽到福利時，哪台/哪桌10分鐘贏錢+10%真的生效，
    可刷新（換台或延長時間）但倍率不疊加；客人被誘導走過去坐。 */
-const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃','21點','骰子猜大小','骰子猜點數','骰子豹子'];
+const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃','21點','骰子猜大小','骰子猜點數','骰子豹子','戰鬥陀螺X'];
 const PROMO_TABLE={拉霸機:()=>slots[1],小瑪莉:()=>mariTable,麻將:()=>TABLES.find(t=>t.id==='mahjong'),
  德州撲克:()=>TABLES.find(t=>t.id==='texas'),大老二:()=>TABLES.find(t=>t.id==='big2'),
  撿紅點:()=>TABLES.find(t=>t.id==='red'),UNO:()=>TABLES.find(t=>t.id==='uno'),
  排七:()=>TABLES.find(t=>t.id==='seven'),抽鬼牌:()=>TABLES.find(t=>t.id==='oldmaid'),
  接龍:()=>TABLES.find(t=>t.id==='sol'),練功房:()=>arenaDoor,挑戰盃:()=>TABLES.find(t=>t.id==='cup'),
  '21點':()=>TABLES.find(t=>t.id==='blackjack'),骰子猜大小:()=>TABLES.find(t=>t.id==='dice-big'),
- 骰子猜點數:()=>TABLES.find(t=>t.id==='dice-sum'),骰子豹子:()=>TABLES.find(t=>t.id==='dice-triple')};
+ 骰子猜點數:()=>TABLES.find(t=>t.id==='dice-sum'),骰子豹子:()=>TABLES.find(t=>t.id==='dice-triple'),戰鬥陀螺X:()=>beyTable};
 let activePromo=null;
 try{const _p=JSON.parse(localStorage.getItem('casinoPromo')||'null');
  if(_p&&PROMO_GAMES.includes(_p.game)&&Date.now()<_p.until)activePromo=_p}catch(e){}
@@ -3213,6 +3241,9 @@ function renderPrompt(){
   h+='<div class="promptNote">'+(t.act==='big'?'三顆骰子：大11-17・小4-10賠1倍，豹子莊家通吃':t.act==='sum'?'押總點數4-17，越難中賠越高（最高65倍）':'任意豹子賠32倍・指定豹子賠200倍')+'</div>'
    +betRowHTML([100,500,1000],wallet.bet,'bet')
    +'<button class="btn primary sitBtn" id="sitBtn">🪑 坐下玩'+t.name+'</button>';
+ }else if(t.kind==='bey'){
+  h+='<div class="promptNote">玩家vs玩家排隊對戰・沒人可跟排行榜AI打・固定下注 '+fmt(50000)+'<br>先到4分贏整場：停轉1分・擊飛/爆裂2分・極限3分<br>贏 +'+fmt(50000)+'・輸 −'+fmt(50000)+'</div>'
+   +'<button class="btn primary sitBtn" id="sitBtn">🌀 進競技場對戰</button>';
  }else if(t.kind==='mari'){
   h+='<div class="promptNote">蘋果5倍・橘子10・檸檬15・鈴鐺20・西瓜20・星星30・77 40・BAR 50</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🍎 坐下玩小瑪莉</button>';
@@ -3339,7 +3370,7 @@ const AI_SEED_NAMES=['小玲','阿哲','美惠','建宏','淑芬','志豪','雅�
  'ai-extra-51','ai-extra-52','ai-extra-53','ai-extra-54','ai-extra-55','ai-extra-56','ai-extra-57','ai-extra-58','ai-extra-59','ai-extra-60','ai-extra-61','ai-extra-62','ai-extra-63','ai-extra-64','ai-extra-65','ai-extra-66','ai-extra-67','ai-extra-68','ai-extra-69','ai-extra-70','ai-extra-71','ai-extra-72','ai-extra-73','ai-extra-74','ai-extra-75','ai-extra-76','ai-extra-77','ai-extra-78','ai-extra-79','ai-extra-80','ai-extra-81','ai-extra-82','ai-extra-83','ai-extra-84','ai-extra-85','ai-extra-86','ai-extra-87','ai-extra-88','ai-extra-89','ai-extra-90','ai-extra-91','ai-extra-92','ai-extra-93','ai-extra-94','ai-extra-95','ai-extra-96','ai-extra-97','ai-extra-98','ai-extra-99','ai-extra-100','ai-extra-101','ai-extra-102','ai-extra-103','ai-extra-104','ai-extra-105','ai-extra-106','ai-extra-107','ai-extra-108','ai-extra-109','ai-extra-110','ai-extra-111','ai-extra-112','ai-extra-113','ai-extra-114','ai-extra-115','ai-extra-116','ai-extra-117','ai-extra-118','ai-extra-119','ai-extra-120','ai-extra-121','ai-extra-122','ai-extra-123','ai-extra-124','ai-extra-125','ai-extra-126','ai-extra-127','ai-extra-128','ai-extra-129','ai-extra-130','ai-extra-131','ai-extra-132','ai-extra-133','ai-extra-134','ai-extra-135','ai-extra-136','ai-extra-137','ai-extra-138','ai-extra-139','ai-extra-140','ai-extra-141','ai-extra-142','ai-extra-143','ai-extra-144','ai-extra-145','ai-extra-146','ai-extra-147','ai-extra-148','ai-extra-149','ai-extra-150']; // 種子照舊名字，改名金額不跳；v2.9.0 新增100位
 const AI_GAMES=[['🎰','拉霸機'],['🍎','小瑪莉'],['🀄','麻將'],['♠️','德州撲克'],['🂡','大老二'],
  ['🔴','撿紅點'],['🌈','UNO'],['7️⃣','排七'],['⚔️','練功房'],['🏆','挑戰盃'],['👻','抽鬼牌'],['🃏','接龍'],['🃏','21點'],
- ['🎲','骰子猜大小'],['🎲','骰子猜點數'],['🎲','骰子豹子']];
+ ['🎲','骰子猜大小'],['🎲','骰子猜點數'],['🎲','骰子豹子'],['🌀','戰鬥陀螺X']];
 function lbHash(str){let h=1779033703^str.length;for(let i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19}
  return ()=>{h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);return (h^=h>>>16)>>>0}}
 function lbRng(seed){let a=lbHash(seed)();return ()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
@@ -3372,6 +3403,8 @@ function aiFairDelta(r,game,stake){ // 照各桌真實規則/賠率算輸贏，�
   if(v<0.443)return stake;
   if(v<0.528)return 0;
   return -stake;}
+ if(name==='戰鬥陀螺X'){ // v2.9.45 固定下注5萬、贏+5萬輸-5萬；雙方同配置池隨機抽、發射力道同分布，勝負約各半（真實模擬分布）
+  return r()<0.5?50000:-50000;}
  if(name.startsWith('骰子')){ // v2.9.39 真實三顆骰子機率，跟真人同賠率
   const d=[1+Math.floor(r()*6),1+Math.floor(r()*6),1+Math.floor(r()*6)];
   const pick=name==='骰子猜大小'?(r()<0.5?'big':'small')
@@ -3433,7 +3466,8 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
     if(b===endB&&off>(ts/1000-b*LB_BUCKET))continue; // 這局還沒打完
     const _bjFrom=Math.floor(Date.UTC(2026,11,24,12,10,0)/1000); // v2.9.35 21點上線後AI才玩，之前金額不跳
     const _diceFrom=Math.floor(Date.UTC(2026,11,24,13,40,0)/1000); // v2.9.39 骰子上線後AI才玩
-    const _gn=b*LB_BUCKET>=_diceFrom?AI_GAMES.length:b*LB_BUCKET>=_bjFrom?AI_GAMES.length-3:AI_GAMES.length-4;
+    const _beyFrom=Math.floor(Date.UTC(2026,11,24,16,16,0)/1000); // v2.9.45 陀螺上線後AI才玩
+    const _gn=b*LB_BUCKET>=_beyFrom?AI_GAMES.length:b*LB_BUCKET>=_diceFrom?AI_GAMES.length-1:b*LB_BUCKET>=_bjFrom?AI_GAMES.length-4:AI_GAMES.length-5;
     const g=plan.slot?AI_GAMES[0]:AI_GAMES[1+Math.floor(r()*(_gn-1))]; // 拉霸至少100局，其餘隨機各桌
     const stake=[100,100,100,500,1000][Math.floor(r()*5)]; // 下注檔位跟真人一樣
     if(bal<=0){const delta=50000-bal;bal=50000; // 沒錢免費補滿，跟真人同一條規則
@@ -3499,6 +3533,7 @@ function setCloudUrl(u){try{localStorage.setItem('casinoCloudUrl',String(u||'').
  cloudOnline=false;cloudSyncNow(true)}
 let _cloudSyncing=false;
 async function cloudSyncNow(force){
+ if(window.__beyPvpLock)return; // v2.9.46 PvP進行中暫停錢包同步，結算後才恢復
  const base=cloudBase();if(!base||_cloudSyncing)return;
  _cloudSyncing=true;
  try{
@@ -3556,11 +3591,12 @@ async function cloudSyncNow(force){
     wallet.welcomed=true;wallet.updatedAt=mine.ts||Date.now();
     markWalletSynced();updateWalletHUD();
    }else if(decision==='upload'){
+    const snapAt=wallet.updatedAt||0,snapBal=Math.round(wallet.balance); // v2.9.44 上傳快照
     const upload=async()=>{
-     const ts=Math.max(Date.now(),(mine&&mine.ts||0)+1,wallet.updatedAt||0);
+     const ts=Math.max(Date.now(),(mine&&mine.ts||0)+1,snapAt);
      const resp=await fetch(base+'/api/profile',{method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),
+      body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:snapBal,
        stats:wallet.stats||null,credits:walletCreditIds(wallet),stockFavs:stockFavs(),stockFavsAt:wallet.stockFavsAt||0,stockPhone:!!wallet.stockPhone,stockPhoneAt:wallet.stockPhoneAt||0,ts,authToken:authToken||undefined})});
      return {resp,ts}};
     let {resp,ts}=await upload();
@@ -3571,12 +3607,18 @@ async function cloudSyncNow(force){
       if(ca&&ca.ok&&ca.token){markAuthed(curName,ca.token);
        applyCreditGrants([...(ca.creditsGranted||[]),...(ca.creditsAlready||[])],hasRealWallet(wallet));
        ({resp,ts}=await upload())}}}
-    if(resp.ok){wallet.updatedAt=ts;markWalletSynced();
+    if(resp.ok){ // v2.9.44 上傳途中又有新結算：不准清待同步、不准把時間倒退，下一輪再傳新金額
+     if((wallet.updatedAt||0)<=snapAt){wallet.updatedAt=ts;markWalletSynced()}
+     else setTimeout(()=>cloudSyncNow(false),600);
      const e=cloudProfilesCache.find(x=>normName(x.name||'')===normName(curName));
-     if(e){e.balance=Math.round(wallet.balance);e.skin=wallet.skin||'jj';e.stats=wallet.stats||null;e.credits=(mine&&mine.credits)||e.credits;e.ts=ts}
+     if(e){e.balance=snapBal;e.skin=wallet.skin||'jj';e.stats=wallet.stats||null;e.credits=(mine&&mine.credits)||e.credits;e.ts=ts}
      else cloudProfilesCache.push({name:curName,skin:wallet.skin||'jj',
-       balance:Math.round(wallet.balance),stats:wallet.stats||null,credits:(mine&&mine.credits)||[],ts});
-    } // 上傳失敗：pendingSync 保留，下個5秒週期自動重試，不被排行榜蓋掉
+       balance:snapBal,stats:wallet.stats||null,credits:(mine&&mine.credits)||[],ts});
+    }else{try{const ej=await resp.clone().json().catch(()=>null);
+     if(ej&&ej.error==='bey-locked'&&ej.player){ // v2.9.46 陀螺已結算：採雲端金額，不用舊快照蓋
+      wallet.balance=ej.player.balance;wallet.updatedAt=ej.player.ts||Date.now();
+      markWalletSynced();updateWalletHUD()}}catch(e){}}
+    // 上傳失敗：pendingSync 保留，下個5秒週期自動重試，不被排行榜蓋掉
    }
   }
   const _cs=cloudProfilesCache.map(e=>(e.name||'')+':'+e.balance+':'+(e.ts||0)).sort().join('|');
@@ -4109,6 +4151,7 @@ function sitDown(t){
  if(t.kind==='mari'){openMari();return}
  if(t.kind==='blackjack'){openBlackjack();return}
  if(t.kind==='dice'){openDice(t.act);return}
+ if(t.kind==='bey'){openBey();return}
  hideCasino();
  if(t.kind==='train'){
   const g=GAMES.find(x=>x.id===trainSel);selectedGame=g;mode='ai';cupMatch=false;
@@ -4657,6 +4700,745 @@ function diceSettle(){
 }
 window.__openDice=openDice;
 
+/* ---------- v2.9.45 戰鬥陀螺X下注對戰 ----------
+   真實BX系列名稱與類型配置（刃/棘輪/軸心照真實規格，圖形原創繪製不抄官方圖）：
+   攻擊型爆發高持久低、防禦型穩、持久型轉最久、平衡型平均。
+   固定下注5萬：贏+5萬、輸-5萬，擊飛/爆裂/停轉都一樣，不加倍。
+   倍率面板陀螺0%–200%照舊套贏錢；福利buff與自動廣播走 recordStat 同一套。 */
+/*BEYSIM START*/
+/* 真實名稱清單：[名稱,編號,系列,版本,類型,棘輪,軸心,顏色,刃齒]
+   日版=BX/UX/CX原名（台版中文名），美版=Hasbro英文名，亞版=亞洲限定/聯名。
+   屬性照類型真實特性＋個體差異（名稱雜湊微調），軸心照真實規格。 */
+const BEY_RAW=[
+ // BX 日版
+ ['蒼龍神劍','BX-01','BX','日版','攻擊型','3-60','平頭軸 F','#e23b3b',3],
+ ['惡魔紅鐮','BX-02','BX','日版','平衡型','4-60','錐形軸 T','#3a3a4a',4],
+ ['魔導幻箭','BX-03','BX','日版','持久型','4-80','圓球軸 B','#7a4ae2',4],
+ ['騎士重盾','BX-04','BX','日版','防禦型','3-80','針軸 N','#2e9be6',6],
+ ['騎士長槍','BX-13','BX','日版','防禦型','4-80','高針軸 HN','#5a7ac8',5],
+ ['雄獅獵爪','BX-15','BX','日版','防禦型','5-60','尖點軸 P','#f2b705',5],
+ ['王蛇鞭尾','BX-16','BX','日版','持久型','5-70','圓珠軸 O','#37a85a',4],
+ ['戰犀號角','BX-19','BX','日版','防禦型','3-80','尖刺軸 S','#8a8a9a',4],
+ ['蒼龍利刃','BX-20','BX','日版','攻擊型','4-60','突進軸 R','#e86a2a',4],
+ ['惡魔鎖鏈','BX-21','BX','日版','平衡型','5-60','高錐軸 HT','#5a2a6e',5],
+ ['鳳凰飛翼','BX-23','BX','日版','攻擊型','9-60','齒輪平頭軸 GF','#e23b3b',9],
+ ['獨角刺心','BX-26','BX','日版','平衡型','5-60','齒輪尖點軸 GP','#b8c8e8',5],
+ ['鮫鯊鋒鰭','BX-14','BX','日版','攻擊型','3-60','低平頭軸 LF','#2e6ea8',3],
+ ['翼龍神翼','BX-24','BX','日版','持久型','5-80','齒輪圓球軸 GB','#37c8a8',5],
+ ['暴龍咆哮','BX-27','BX','日版','攻擊型','4-60','平頭軸 F','#a83a22',4],
+ ['蒼穹龍神','BX-28','BX','日版','攻擊型','2-60','旋風軸 C','#2456d6',2],
+ ['蒼穹龍騎士','BX-34','BX','日版','攻擊型','9-60','突進軸 R','#1a2a6e',9],
+ ['黑殼堅甲','BX-35','BX','日版','防禦型','4-60','圓點軸 D','#2a2a32',6],
+ ['巨鯨怒濤','BX-36','BX','日版','平衡型','5-80','圓珠軸 O','#2e9be6',5],
+ ['武士魂斬','BX-45','BX','日版','攻擊型','2-70','左旋軸 L','#c0272d',2],
+ ['三角強襲','BX-44','BX','日版','攻擊型','9-60','平頭軸 F','#e8a020',3],
+ ['蒼龍突擊','BX-49','BX','日版','攻擊型','4-50','自由平頭軸 FF','#e23b3b',4],
+ ['輝耀龍騎士','BX-52','BX','日版','攻擊型','6-60','左旋風軸 LC','#ffd76a',6],
+ ['凱旋極神','BX-54','BX','日版','平衡型','0-70','低尖點軸 LP','#e8e8f4',8],
+ ['猛虎利爪','BX-30','BX','日版','攻擊型','3-60','平頭軸 F','#e88a2a',3],
+ ['巨熊撕抓','BX-31','BX','日版','防禦型','5-60','針軸 N','#7a4a2a',5],
+ ['天馬九尾','BX-39','BX','日版','持久型','3-85','楔形軸 W','#f4f4ff',4],
+ ['緋紅迦樓羅','BX-38','BX','日版','平衡型','4-70','變換尖點軸 TP','#c0274a',4],
+ // UX 日版
+ ['蒼龍爆刃','UX-01','UX','日版','攻擊型','1-60','加速軸 A','#e23b3b',3],
+ ['惡魔戰鎚','UX-02','UX','日版','平衡型','3-70','六角軸 H','#4a2a3a',4],
+ ['魔導神杖','UX-03','UX','日版','持久型','5-70','圓盤圓球軸 DB','#6e3ae2',5],
+ ['忍者闇影','UX-05','UX','日版','攻擊型','1-80','金屬針軸 MN','#2a3a2a',3],
+ ['雄獅巔峰','UX-06','UX','日版','防禦型','5-60','齒輪針軸 GN','#f2b705',6],
+ ['霜輝銀狼','UX-08','UX','日版','持久型','3-80','自由圓球軸 FB','#b8d8f4',4],
+ ['武士星劍','UX-09','UX','日版','攻擊型','5-60','踢擊軸 K','#8a2a4a',5],
+ ['衝擊龍神','UX-11','UX','日版','攻擊型','9-60','左突進軸 LR','#2456d6',9],
+ ['魔像奇岩','UX-13','UX','日版','防禦型','1-60','下針軸 UN','#6e6e7a',6],
+ ['天蠍長矛','UX-14','UX','日版','平衡型','0-70','Zap軸 Z','#7a3ae2',4],
+ ['鮫鯊狂鱗','UX-15','UX','日版','攻擊型','4-50','上平頭軸 UF','#2e6ea8',2],
+ ['時鐘幻象','UX-16','UX','日版','持久型','4-55','尖刺軸 S','#c8a83a',4],
+ ['隕星龍騎士','UX-17','UX','日版','攻擊型','3-70','跳躍軸 J','#3a2a8a',3],
+ ['子彈獅鷲','UX-19','UX','日版','平衡型','-','渦輪軸 Tr','#e8a020',4],
+ ['榮耀武神','UX-20','UX','日版','攻擊型','9-60','低平頭軸 LF','#ffd76a',5],
+ ['惡魔幽冥','UX-21','UX','日版','平衡型','-','Zap軸 Z','#2a1a3a',4],
+ ['消逝路西法','UX-22','UX','日版','平衡型','-','變換軸 T','#1a1a2a',6],
+ ['鬼圈幻影','UX-12','UX','日版','持久型','4-60','六角軸 H','#9ad8c8',6],
+ ['忍者刺刀','UX-10','UX','日版','攻擊型','4-60','低平頭軸 LF','#3a6e4a',3],
+ // CX 日版
+ ['蒼龍勇氣','CX-01','CX','日版','攻擊型','S6-60','加速軸 V','#e23b3b',3],
+ ['魔導至尊','CX-02','CX','日版','持久型','R4-55','低圓珠軸 LO','#6e3ae2',4],
+ ['英仙幽冥','CX-03','CX','日版','防禦型','B6-80','楔形軸 W','#3a3a5a',6],
+ ['地獄死神','CX-05','CX','日版','平衡型','T4-70','踢擊軸 K','#2a2a32',4],
+ ['天馬爆發','CX-07','CX','日版','攻擊型','A-','變換突進軸 ATr','#f4f4ff',4],
+ ['太陽勇氣','CX-09','CX','日版','平衡型','C9-70','變換尖點軸 TP','#ffd76a',5],
+ ['月蝕幻影','CX-09','CX','日版','平衡型','D5-70','變換踢擊軸 TK','#5a5a8a',5],
+ ['帝王威能','CX-11','CX','日版','平衡型','H-','操作軸 Op','#c8a83a',8],
+ ['夜幕堡壘','CX-12','CX','日版','防禦型','GV8-70','下針軸 UN','#2a2a4a',8],
+ ['鳳凰武力','CX-20','CX','日版','平衡型','M-65','金屬錐軸 MT','#c0272d',5],
+ ['腕龍鞭打','CX-18','CX','日版','持久型','W-','NR軸','#37a85a',4],
+ ['鱷魚裂甲','CX-19','CX','日版','攻擊型','-','Q軸','#3a7a3a',4],
+ ['海妖纏繞','CX-06','CX','日版','持久型','-','圓珠軸 O','#2e8aa8',5],
+ ['地獄犬烈焰','CX-08','CX','日版','攻擊型','-','平頭軸 F','#a83a22',3],
+ ['狐狸毛刷','CX-10','CX','日版','持久型','M3-85','楔形軸 W','#e88a4a',4],
+ // 美版 Hasbro
+ ['Sword Dran 蒼龍神劍','BX-01','BX','美版','攻擊型','3-60','Flat F','#e23b3b',3],
+ ['Scythe Incendio 惡魔紅鐮','BX-02','BX','美版','平衡型','4-60','Taper T','#3a3a4a',4],
+ ['Arrow Wizard 魔導幻箭','BX-03','BX','美版','持久型','4-80','Ball B','#7a4ae2',4],
+ ['Shield Knight 騎士重盾','BX-04','BX','美版','防禦型','3-80','Needle N','#2e9be6',6],
+ ['Soar Phoenix 鳳凰飛翼','BX-23','BX','美版','攻擊型','9-60','Gear Flat GF','#e23b3b',9],
+ ['Keel Shark 鮫鯊鋒鰭','BX-14','BX','美版','攻擊型','3-60','Low Flat LF','#2e6ea8',3],
+ ['Buster Dran 蒼龍爆刃','UX-01','UX','美版','攻擊型','1-60','Accel A','#e23b3b',3],
+ ['Wand Wizard 魔導神杖','UX-03','UX','美版','持久型','5-70','Disc Ball DB','#6e3ae2',5],
+ ['Hammer Incendio 惡魔戰鎚','UX-02','UX','美版','平衡型','3-70','Hexa H','#4a2a3a',4],
+ ['Lance Knight 騎士長槍','BX-13','BX','美版','防禦型','4-80','High Needle HN','#5a7ac8',5],
+ ['Sting Unicorn 獨角刺心','BX-26','BX','美版','平衡型','5-60','Gear Point GP','#b8c8e8',5],
+ ['Gale Wyvern 翼龍神翼','BX-24','BX','美版','持久型','5-80','Gear Ball GB','#37c8a8',5],
+ ['Beat Tyranno 暴龍咆哮','BX-27','BX','美版','攻擊型','4-60','Flat F','#a83a22',4],
+ ['Dagger Dran 蒼龍利刃','BX-20','BX','美版','攻擊型','4-60','Rush R','#e86a2a',4],
+ ['Tail Viper 王蛇鞭尾','BX-16','BX','美版','持久型','5-70','Orb O','#37a85a',4],
+ ['Obsidian Shell 黑殼堅甲','BX-35','BX','美版','防禦型','4-60','Dot D','#2a2a32',6],
+ ['Savage Bear 巨熊撕抓','BX-31','BX','美版','防禦型','5-60','Needle N','#7a4a2a',5],
+ ['Tide Whale 巨鯨怒濤','BX-36','BX','美版','平衡型','5-80','Orb O','#2e9be6',5],
+ ['Rock Golem 魔像奇岩','UX-13','UX','美版','防禦型','1-60','Under Needle UN','#6e6e7a',6],
+ ['Spear Scorpio 天蠍長矛','UX-14','UX','美版','平衡型','0-70','Zap Z','#7a3ae2',4],
+ ['Circle Ghost 鬼圈幻影','UX-12','UX','美版','持久型','4-60','Hexa H','#9ad8c8',6],
+ ['Claw Leon 雄獅獵爪','BX-15','BX','美版','防禦型','5-60','Point P','#f2b705',5],
+ ['美國隊長 Captain America','BXA-03','BX','美版','防禦型','-','針軸 N','#2456d6',5],
+ ['鋼鐵人 Iron Man','BXG-29','BX','美版','平衡型','-','錐形軸 T','#c0272d',4],
+ ['終極蜘蛛人 Spider-Man','BXA-04','BX','美版','平衡型','-','尖點軸 P','#e23b3b',4],
+ ['綠惡魔 Green Goblin','BXA-04','BX','美版','攻擊型','-','平頭軸 F','#37a85a',3],
+ ['紅浩克 Red Hulk','BXA-03','BX','美版','攻擊型','-','平頭軸 F','#a81a1a',4],
+ ['薩諾斯 Thanos','BXG-29','BX','美版','平衡型','-','錐形軸 T','#7a3ae2',5],
+ ['侏羅紀暴龍 T-Rex','BXG-40','BX','美版','攻擊型','-','平頭軸 F','#7a5a2a',3],
+ ['滄龍 Mosasaurus','BXG-40','BX','美版','持久型','-','圓球軸 B','#2e6ea8',4],
+ // 亞版限定/聯名
+ ['暴風天馬','BX-00','BX','亞版','攻擊型','3-70','RA軸','#f4f4ff',4],
+ ['猛獁獠牙','BX-00','BX','亞版','平衡型','-','尖點軸 P','#c8b89a',4],
+ ['巨鱷碾碎','BX-00','BX','亞版','攻擊型','-','平頭軸 F','#3a7a3a',4],
+ ['神力聖劍','BXG-13','BX','亞版','攻擊型','3-60','齒輪平頭軸 GF','#ffd76a',3],
+ ['巨岩雄獅','BXG-20','BX','亞版','防禦型','6-80','齒輪針軸 GN','#a87a3a',6],
+ ['暴風巨神','BXG-21','BX','亞版','平衡型','2-70','融合軸 M','#8a8a9a',4],
+ ['暴風龍騎士','BXG-22','BX','亞版','攻擊型','4-60','RA軸','#2456d6',4],
+ ['雷霆天龍','BXG-07','BX','亞版','攻擊型','1-60','平頭軸 F','#e8d83a',3],
+ ['堅甲戰龜','BX-00','BX','亞版','防禦型','7-60','圓點軸 D','#37a86e',7],
+ ['金剛王','BXG-37','BX','亞版','平衡型','-','錐形軸 T','#5a4a3a',4],
+ ['天王星','BXG-37','BX','亞版','持久型','-','圓球軸 B','#2e8aa8',4],
+ ['歐比王肯諾比','BXA-05','BX','亞版','平衡型','-','錐形軸 T','#c8b89a',4],
+ ['葛里維斯將軍','BXA-05','BX','亞版','攻擊型','-','平頭軸 F','#9a9aa8',4],
+];
+const BEY_TYPE_STATS={'攻擊型':[94,54,46],'防禦型':[54,94,64],'持久型':[48,66,96],'平衡型':[76,74,74]};
+const BEY_CONFIGS=BEY_RAW.map((r,i)=>{
+ let h=0;for(const ch of r[0])h=(h*31+ch.charCodeAt(0))%997;
+ const base=BEY_TYPE_STATS[r[4]],v=n=>Math.max(35,Math.min(99,n+((h>>((n%3)*3))%9)-4));
+ return {id:'bey-'+i,name:r[0],code:r[1],series:r[2],region:r[3],type:r[4],
+  blade:r[0]+'刃',ratchet:r[5],bit:r[6],atk:v(base[0]),def:v(base[1]),sta:v(base[2]),
+  color:r[7],color2:'#ffd76a',teeth:r[8],
+  desc:r[4]==='攻擊型'?'爆發高、持久低':r[4]==='防禦型'?'守中央最穩':r[4]==='持久型'?'轉最久':'攻防持久平均'};});
+const BEY_STAKE=50000;
+function beyNewTop(cfg,side,power,rng){
+ const a=(side===0?Math.PI:0)+(rng()-0.5)*0.35; // 左邊玩家、右邊AI，發射角度有誤差
+ const rr=0.58+rng()*0.12;
+ return {cfg,x:Math.cos(a)*rr,y:Math.sin(a)*rr,
+  vx:-Math.cos(a)*0.5*(0.8+power*0.5)*(0.9+rng()*0.2),vy:(side===0?-1:1)*0.8*(0.7+power*0.6)*(0.9+rng()*0.2), // 雙方同為右旋
+  spin:84+16*power,burst:0,burstLimit:115+rng()*95,stun:0,angle:rng()*6.28,dead:false,out:false,burstDone:false};}
+function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
+ if(st.done)return st;
+ st.t+=dt;
+ const R=1,TR=0.135;
+ st.tops.forEach((tp,i)=>{
+  if(tp.dead||st.done)return;
+  const c=tp.cfg,foe=st.tops[1-i];
+  // 轉速衰減：持久越高掉越慢（攻擊型掉最快、持久型最慢）
+  tp.spin-=dt*(8.8-c.sta*0.062)*(0.55+tp.spin/130);
+  tp.angle+=dt*(6+tp.spin*0.55)*(i===0?1:-1);
+  const d=Math.hypot(tp.x,tp.y)||0.001,ux=tp.x/d,uy=tp.y/d;
+  const tx=-uy,ty=ux; // 右旋繞場方向（雙方相同）
+  // 走位：照類型真實打法（攻擊追打、防禦守中央、持久中圈繞、平衡看距離切換）
+  const fx=foe.x-tp.x,fy=foe.y-tp.y,fd=Math.hypot(fx,fy)||1;
+  let dvx=0,dvy=0,steer=2.0;
+  const maxV=0.85+c.atk*0.006;
+  if(c.type==='攻擊型'){ // 全速追打對手，繞外圈時齒輪加速
+   dvx=fx/fd*maxV+tx*0.35;dvy=fy/fd*maxV+ty*0.35;steer=2.6;
+  }else if(c.type==='防禦型'){ // 守中央，被推開慢慢回來
+   dvx=-tp.x*1.5+tx*0.22;dvy=-tp.y*1.5+ty*0.22;steer=2.4;
+  }else if(c.type==='持久型'){ // 中圈穩定繞行，避開中央省轉速
+   const want=0.52;
+   dvx=tx*0.62+ux*(want-d)*1.6;dvy=ty*0.62+uy*(want-d)*1.6;steer=1.9;
+  }else{ // 平衡型：遠了繞圈接近，近了壓上去打
+   if(fd<0.85){dvx=fx/fd*maxV*0.85+tx*0.25;dvy=fy/fd*maxV*0.85+ty*0.25}
+   else{dvx=tx*0.7-ux*Math.max(0,d-0.62)*1.4;dvy=ty*0.7-uy*Math.max(0,d-0.62)*1.4}
+   steer=2.2;
+  }
+  if(tp.stun>0){tp.stun-=dt;steer*=0.12} // 被重擊硬直：擊退飛得出去，才有擊飛/極限
+  tp.vx+=(dvx-tp.vx)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
+  tp.vy+=(dvy-tp.vy)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
+  const v2=Math.hypot(tp.vx,tp.vy),cap=maxV*1.45;
+  if(v2>cap){tp.vx*=cap/v2;tp.vy*=cap/v2}
+  tp.x+=tp.vx*dt;tp.y+=tp.vy*dt;
+  // 競技盤外牆：左右是擊飛口（Over口），其他地方彈回，攻擊型撞牆齒輪加速
+  const dd=Math.hypot(tp.x,tp.y);
+  if(dd>R-TR){
+   const ang=Math.atan2(tp.y,tp.x);
+   const overPocket=Math.min(Math.abs(ang),Math.abs(Math.abs(ang)-Math.PI))<0.34;
+   const xtremePocket=Math.abs(ang-Math.PI/2)<0.16; // 下方金色極限口（Xtreme Zone）
+   const outSpeed=(tp.vx*tp.x+tp.vy*tp.y)/(dd||1);
+   if(xtremePocket&&outSpeed>0.64&&tp.spin<98){
+    tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='極限';st.points=3;
+    st.events.push({kind:'xtreme',who:i});return;
+   }
+   if(overPocket&&outSpeed>0.62&&tp.spin<96){ // 被打進擊飛口（Over Zone）
+    tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='擊飛';st.points=2;
+    st.events.push({kind:'over',who:i});return;
+   }
+   const nx=tp.x/dd,ny=tp.y/dd;
+   tp.x=nx*(R-TR);tp.y=ny*(R-TR);
+   const vn=tp.vx*nx+tp.vy*ny;
+   if(vn>0){tp.vx-=1.72*vn*nx;tp.vy-=1.72*vn*ny;
+    tp.spin-=1.1;
+    if(c.type==='攻擊型'){ // X齒輪軌道：撞牆加速衝刺
+     tp.vx+=tx*0.55;tp.vy+=ty*0.55;st.events.push({kind:'dash',who:i});}
+   }
+  }
+  if(tp.spin<=0){tp.spin=0;tp.dead=true;st.done=true;st.finish='停轉';st.points=1;
+   // 同時停轉：爆裂累積少的那邊贏，不偏袒先後
+   st.winner=foe.spin<=0?(tp.burst<foe.burst?i:1-i):1-i;
+   st.events.push({kind:'spinout',who:st.winner===i?1-i:i});}
+ });
+ if(st.done)return st;
+ // 碰撞
+ const A=st.tops[0],B=st.tops[1];
+ const dx=B.x-A.x,dy=B.y-A.y,dist=Math.hypot(dx,dy);
+ if(dist<TR*2&&dist>0.0001){
+  const nx=dx/dist,ny=dy/dist,overlap=TR*2-dist;
+  A.x-=nx*overlap/2;A.y-=ny*overlap/2;B.x+=nx*overlap/2;B.y+=ny*overlap/2;
+  const rvx=B.vx-A.vx,rvy=B.vy-A.vy,impact=-(rvx*nx+rvy*ny);
+  if(impact>0.02){
+   const hit=(tp,foe,dir)=>{
+    const power=impact*(0.5+foe.cfg.atk/105);
+    tp.vx+=dir*nx*power*(1.25-tp.cfg.def/220);
+    tp.vy+=dir*ny*power*(1.25-tp.cfg.def/220);
+    const dmg=Math.max(0.3,impact*8*(foe.cfg.atk/(tp.cfg.def*0.5+42))-1.0);
+    tp.spin-=dmg;tp.stun=Math.max(tp.stun,impact*0.55);
+    tp.burst+=impact*22*(foe.cfg.atk/(tp.cfg.def*0.6+36))*(tp.cfg.type==='攻擊型'?1.2:1);
+   };
+   hit(A,B,-1);hit(B,A,1);
+   st.events.push({kind:'hit',x:(A.x+B.x)/2,y:(A.y+B.y)/2,power:impact});
+   // 爆裂判定：棘輪被打鬆，累積超過上限就爆開（兩邊同時超，超比較多的輸，不偏袒先後）
+   const over=[0,1].filter(i=>st.tops[i].burst>st.tops[i].burstLimit);
+   if(over.length){const loser=over.length===1?over[0]:
+     (st.tops[0].burst/st.tops[0].burstLimit>st.tops[1].burst/st.tops[1].burstLimit?0:1);
+    const tp=st.tops[loser];tp.burstDone=true;tp.dead=true;st.done=true;
+    st.winner=1-loser;st.finish='爆裂';st.points=2;st.events.push({kind:'burst',who:loser})}
+  }
+ }
+ if(!st.done&&st.t>22){ // 時間到比剩餘轉速
+  st.done=true;st.finish='判定';st.points=1;
+  st.winner=A.spin===B.spin?(rng()<0.5?0:1):(A.spin>B.spin?0:1);}
+ return st;
+}
+function beySimulate(cfgA,cfgB,powerA,powerB,rng){
+ const st={tops:[beyNewTop(cfgA,0,powerA,rng),beyNewTop(cfgB,1,powerB,rng)],
+  t:0,done:false,winner:-1,finish:'',events:[]};
+ let guard=0;
+ while(!st.done&&guard++<3000)beyStep(st,1/60,rng);
+ return st;
+}
+/*BEYSIM END*/
+window.__BEY_CONFIGS=BEY_CONFIGS;window.__beySimulate=beySimulate;window.__BEY_STAKE=BEY_STAKE;
+let bey=null,beyRaf=0,beyPowerTimer=0,beyPollTimer=0;
+const BEY_FILTERS=['全部','BX','UX','CX','美版','亞版'];
+function beyRandomCfg(){return BEY_CONFIGS[Math.floor(Math.random()*BEY_CONFIGS.length)]}
+function beySeedRng(seed){let a=seed>>>0;return ()=>{a|=0;a=a+0x6D2B79F5|0;
+ let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+ return ((t^t>>>14)>>>0)/4294967296}} // 與雲端 beyRng 同算法，兩邊重播同一局
+function beyFinishName(f){return {'停轉':'停轉','擊飛':'擊飛 Over Finish','極限':'極限 Xtreme Finish','爆裂':'爆裂 Burst Finish','判定':'判定'}[f]||f}
+function openBey(){
+ hideCasino();
+ $('beyScreen').classList.remove('hidden');
+ bey={mode:'pvp',phase:'waiting',mine:BEY_CONFIGS[0],ai:beyRandomCfg(),
+  aiOpp:drawAiOpponents(1)[0],power:0.85,powerDir:1,st:null,
+  score:[0,0],round:1,betPlaced:false,filter:'全部',fx:[],id:null,
+  pvp:{state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
+   deadline:0,lastBattleRound:0,appliedSettle:false,pendingView:null,sig:''},
+  msg:'👥 玩家vs玩家排隊中…先選你的陀螺，固定下注 '+fmt(BEY_STAKE)};
+ renderBey();
+ beyStartQueue();
+}
+function beySides(){ // 左右顯示（PvP照伺服器順序，兩邊畫面一致）
+ if(bey.mode==='pvp'&&bey.pvp.state==='room'&&bey.pvp.players.length===2){
+  return bey.pvp.players.map((pl,i)=>({cfg:BEY_CONFIGS.find(c=>c.id===pl.cfgId)||bey.mine,
+   label:pl.name+(i===bey.pvp.myIndex?'（你）':'')+(pl.submitted?'・已發射':''),
+   skin:pl.skin}))}
+ if(bey.mode==='pvp')return [{cfg:bey.mine,label:curName+'（你）',skin:wallet.skin||'jj'},
+  {cfg:Object.assign({},bey.mine,{color:'#5a6478',name:'等待玩家加入…'}),
+   label:'⏳ 等待玩家',skin:'jj'}];
+ return [{cfg:bey.mine,label:curName+'（你）',skin:wallet.skin||'jj'},
+  {cfg:bey.ai,label:bey.aiOpp.name+'（AI）',skin:bey.aiOpp.skin}];
+}
+function beyTopHTML(side){
+ const cfg=side.cfg;
+ return '<div class="beySide"><img class="beySideAva" src="sprites/'+skinSprite(side.skin)+'.webp?v=305" alt="">'
+  +'<div class="beySideTxt"><div class="beySideName">'+escHtml(side.label)+'・'+cfg.name+'</div>'
+  +'<div class="beySideSub">'+cfg.code+' '+cfg.series+'・'+cfg.region+'・'+cfg.type+'・'+cfg.ratchet+'・'+cfg.bit+'</div></div></div>';
+}
+function renderBey(){
+ const s=$('beyScreen');if(!s||!bey)return;
+ const busy=bey.phase==='battle'||bey.phase==='power';
+ const pvp=bey.mode==='pvp';
+ const submitted=pvp&&bey.pvp.submitted;
+ const gridLock=busy||submitted||bey.phase==='done'&&pvp;
+ const list=BEY_CONFIGS.filter(c=>bey.filter==='全部'||c.series===bey.filter||c.region===bey.filter);
+ const sides=beySides();
+ const dispBal=pvp&&bey.pvp.escrow&&!bey.pvp.appliedSettle?wallet.balance-BEY_STAKE:wallet.balance;
+ const modeLock=busy||bey.betPlaced||(pvp&&bey.pvp.escrow&&bey.phase!=='done'&&bey.phase!=='aborted');
+ let mainBtn='',subBtns='';
+ if(pvp){
+  if(bey.phase==='waiting')mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>⏳ 等待玩家加入…（可先選陀螺）</button>';
+  else if(bey.phase==='power')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">🚀 放開發射！</button>';
+  else if(bey.phase==='battle')mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>🌀 對戰中…</button>';
+  else if(bey.phase==='done')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyRequeue">👥 再排一場（下注 '+fmt(BEY_STAKE)+'）</button>';
+  else if(bey.phase==='aborted')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyRequeue">👥 重新排隊</button>';
+  else if(submitted)mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>⏳ 已發射，等對手發射…</button>';
+  else mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">🚀 發射第'+bey.round+'局'+(bey.pvp.escrow?'':'（下注 '+fmt(BEY_STAKE)+'）')+'</button>';
+  if(bey.phase==='waiting'||bey.phase==='done'||bey.phase==='aborted')
+   subBtns='<button class="btn beySubBtn" id="beyToAi">🤖 沒人，先跟AI打（'+escHtml(bey.aiOpp.name)+'）</button>';
+  else if(bey.phase==='pick')
+   subBtns='<button class="btn beySubBtn" id="beyLeave">'+(bey.pvp.escrow?'🏳️ 認輸離開':'🚪 離開房間（不扣錢）')+'</button>';
+ }else{
+  if(wallet.balance<BEY_STAKE&&!busy&&!bey.betPlaced)
+   mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyRefill">💝 免費補滿 '+fmt(BEY_STAKE)+' 再戰</button>';
+  else mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">'
+   +(bey.phase==='power'?'🚀 放開發射！':bey.phase==='battle'?'🌀 對戰中…'
+     :bey.phase==='done'?'🚀 再來一場（下注 '+fmt(BEY_STAKE)+'）'
+     :'🚀 發射第'+bey.round+'局'+(bey.betPlaced?'':'（下注 '+fmt(BEY_STAKE)+'）'))+'</button>';
+ }
+ const oldGrid=s.querySelector('.beyGrid'),oldScroll=oldGrid?oldGrid.scrollTop:0;
+ s.innerHTML='<button class="btn exitBtn" id="beyBack">🚪 回大廳</button>'
+  +'<div class="beyCab"><div class="bjTitle">🌀 戰鬥陀螺X<small>固定下注 '+fmt(BEY_STAKE)+'・贏 +'+fmt(BEY_STAKE)+'・輸 −'+fmt(BEY_STAKE)
+  +'・先到4分・倍率 '+payoutPct('bey')+'</small></div>'
+  +'<div class="beyModes">'
+  +'<button class="btn beyModeBtn'+(pvp?' on':'')+'" data-beymode="pvp" '+(modeLock?'disabled':'')+'>👥 玩家vs玩家</button>'
+  +'<button class="btn beyModeBtn'+(!pvp?' on':'')+'" data-beymode="ai" '+(modeLock?'disabled':'')+'>🤖 跟AI打</button></div>'
+  +'<div class="bjLed"><div><small>錢包</small><b>'+fmt(dispBal)+'</b></div>'
+  +'<div><small>第'+bey.round+'局比分</small><b class="beyScore">'+bey.score[0]+' : '+bey.score[1]+'</b></div>'
+  +'<div><small>本場下注</small><b>'+fmt(BEY_STAKE)+'</b></div></div>'
+  +'<div class="beyVersus">'+beyTopHTML(sides[0])+'<div class="beyVs">VS</div>'+beyTopHTML(sides[1])+'</div>'
+  +'<div class="beyArenaWrap"><canvas id="beyCanvas" width="720" height="720"></canvas></div>'
+  +'<div class="bjMsg beyMsg">'+bey.msg+'</div>'
+  +'<div class="beyPoints">停轉1分・擊飛2分・爆裂2分・極限3分（金色口）</div>'
+  +(bey.phase==='power'?'<div class="beyPower"><i style="width:'+Math.round(bey.power*100)+'%"></i><span>發射力道 '+Math.round(bey.power*100)+'%</span></div>':'')
+  +'<div class="beyFilters">'+BEY_FILTERS.map(f=>
+   '<button class="btn beyFilter'+(bey.filter===f?' on':'')+'" data-beyfilter="'+f+'" '+(gridLock?'disabled':'')+'>'+f+'</button>').join('')+'</div>'
+  +'<div class="beyGrid">'+list.map(c=>
+   '<button class="btn beyPick'+(bey.mine.id===c.id?' on':'')+'" data-beypick="'+c.id+'" '+(gridLock?'disabled':'')+'>'
+   +'<b style="color:'+c.color+'">●</b> '+c.name+'<small>'+c.code+' '+c.series+'・'+c.region+'・'+c.type+'</small>'
+   +'<small>'+c.ratchet+'・'+c.bit+'・攻'+c.atk+' 防'+c.def+' 持'+c.sta+'</small></button>').join('')+'</div>'
+  +mainBtn+(subBtns?'<div class="beySubBtns">'+subBtns+'</div>':'')
+  +'</div>';
+ const ng=s.querySelector('.beyGrid');if(ng)ng.scrollTop=oldScroll;
+ s.querySelectorAll('[data-beypick]').forEach(b=>b.onclick=()=>{
+  bey.mine=BEY_CONFIGS.find(c=>c.id===b.dataset.beypick);sfx('chip');
+  if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick')&&!bey.pvp.submitted)
+   beyApi('pick').then(j=>beyApplyView(j));
+  renderBey()});
+ s.querySelectorAll('[data-beyfilter]').forEach(b=>b.onclick=()=>{
+  bey.filter=b.dataset.beyfilter;sfx('chip');renderBey()});
+ s.querySelectorAll('[data-beymode]').forEach(b=>b.onclick=()=>beySwitchMode(b.dataset.beymode));
+ const on=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
+ on('beyBack',beyBack);
+ on('beyLaunch',beyLaunchBtn);
+ on('beyRefill',()=>{wallet.balance=BEY_STAKE;saveWallet();updateWalletHUD();renderBey()});
+ on('beyToAi',()=>beySwitchMode('ai'));
+ on('beyRequeue',()=>{bey.score=[0,0];bey.round=1;bey.st=null;
+  bey.pvp={state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
+   deadline:0,lastBattleRound:0,appliedSettle:false,pendingView:null,sig:''};
+  bey.phase='waiting';bey.msg='👥 重新排隊中…';renderBey();beyStartQueue()});
+ on('beyLeave',async()=>{const j=await beyApi('leave');beyApplyView(j,true);
+  if(bey.phase!=='done')beySwitchMode('ai')});
+ drawBeyArena();
+ updateWalletHUD();
+}
+function beyBack(){
+ if(!bey)return;
+ if(bey.phase==='battle'||bey.phase==='power'||bey.betPlaced){
+  toast('<div class="settleLabel">🌀 這場先到4分，打完再回大廳</div>');return}
+ if(bey.mode==='pvp'&&bey.pvp.escrow&&bey.phase!=='done'&&bey.phase!=='aborted'){
+  toast('<div class="settleLabel">🌀 已扣注，先打完或按認輸離開</div>');return}
+ beyStopPoll();clearInterval(beyPowerTimer);cancelAnimationFrame(beyRaf);
+ if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick'))beyApi('leave');
+ window.__beyPvpLock=false;
+ $('beyScreen').classList.add('hidden');showCasino('bey');
+}
+function beySwitchMode(mode){
+ if(!bey||bey.mode===mode)return;
+ if(bey.phase==='battle'||bey.phase==='power'||bey.betPlaced)return;
+ if(mode==='ai'){
+  if(bey.mode==='pvp'&&bey.pvp.escrow&&bey.phase!=='done'&&bey.phase!=='aborted')return;
+  if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick'))beyApi('leave');
+  beyStopPoll();window.__beyPvpLock=false;
+  bey.mode='ai';bey.phase='pick';bey.score=[0,0];bey.round=1;bey.st=null;bey.betPlaced=false;
+  bey.ai=beyRandomCfg();
+  bey.msg='🤖 '+bey.aiOpp.name+' 進來了！選陀螺，先到4分贏整場，固定下注 '+fmt(BEY_STAKE);
+  renderBey();return;
+ }
+ bey.mode='pvp';bey.phase='waiting';bey.score=[0,0];bey.round=1;bey.st=null;
+ bey.pvp={state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
+  deadline:0,lastBattleRound:0,appliedSettle:false,pendingView:null,sig:''};
+ bey.msg='👥 玩家vs玩家排隊中…先選你的陀螺';
+ renderBey();beyStartQueue();
+}
+/* ---- PvP 雲端配對 ---- */
+function beyApi(act,extra){
+ const base=cloudBase()||'https://jj-casino.onrender.com';
+ return fetch(base+'/api/bey/'+act,{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined,
+   skin:wallet.skin||'jj',cfgId:bey?bey.mine.id:undefined},extra||{}))})
+  .then(r=>r.json()).catch(()=>null);
+}
+function beyStopPoll(){clearInterval(beyPollTimer);beyPollTimer=0}
+function beyStartPoll(){
+ beyStopPoll();
+ beyPollTimer=setInterval(async()=>{
+  if(!bey||bey.mode!=='pvp'){beyStopPoll();return}
+  const j=await beyApi('poll');
+  if(!j)return;
+  if(j.state==='none'&&bey.phase==='waiting'){beyStartQueue();return}
+  beyApplyView(j);
+ },1200);
+}
+async function beyStartQueue(){
+ if(!bey||bey.mode!=='pvp')return;
+ if(wallet.balance<BEY_STAKE){
+  bey.phase='aborted';bey.msg='錢不夠下注 '+fmt(BEY_STAKE)+'，先跟AI打免費補滿再來排隊';
+  renderBey();return}
+ try{await cloudSyncNow(true);
+  let guard=0;while(_cloudSyncing&&guard++<20)await new Promise(r=>setTimeout(r,150));
+ }catch(e){}
+ if(!bey||bey.mode!=='pvp')return;
+ const j=await beyApi('queue');
+ if(!bey||bey.mode!=='pvp')return;
+ if(!j||!j.ok){
+  bey.phase='aborted';
+  bey.msg='👥 '+(j&&j.msg?j.msg:'連不上雲端，先跟AI打吧');
+  renderBey();return}
+ beyApplyView(j);
+ beyStartPoll();
+}
+function beyApplyView(j,force){
+ if(!bey||bey.mode!=='pvp'||!j||!j.ok)return;
+ if(j.state==='waiting'){
+  if(bey.phase!=='waiting'){bey.phase='waiting'}
+  bey.pvp.state='waiting';
+  const m='👥 排隊等待玩家加入…先選你的陀螺（沒人可先跟AI打）';
+  if(bey.msg!==m){bey.msg=m;renderBey()}
+  return;
+ }
+ if(j.state!=='room'||!j.room)return;
+ const room=j.room;
+ if(bey.phase==='battle'&&room.phase!=='battle'&&!force){
+  bey.pvp.pendingView=j;return; // 動畫播完再套用下一階段，不劇透比分
+ }
+ bey.pvp.state='room';bey.pvp.roomId=room.id;bey.pvp.myIndex=room.myIndex;
+ bey.pvp.players=room.players;bey.pvp.escrow=room.escrow;bey.pvp.deadline=room.deadline;
+ bey.pvp.submitted=!!(room.players[room.myIndex]&&room.players[room.myIndex].submitted);
+ if(room.escrow&&!bey.pvp.appliedSettle)window.__beyPvpLock=true;
+ if(room.phase==='battle'&&room.result){
+  if(room.result.round!==bey.pvp.lastBattleRound){
+   bey.pvp.lastBattleRound=room.result.round;
+   bey.round=room.result.round;
+   beyStartPvpBattle(room);
+  }
+  return;
+ }
+ if(room.phase==='done'){beyApplyDone(room);return}
+ if(room.phase==='aborted'){beyApplyAbort(room);return}
+ // pick
+ if(bey.phase==='power'){bey.round=room.round;return} // 力道條跑動中不被poll打斷
+ bey.phase='pick';bey.round=room.round;bey.score=room.score.slice();bey.st=null;
+ const opp=room.players[1-room.myIndex];
+ const secs=Math.max(0,Math.ceil((room.deadline-Date.now())/1000));
+ bey.msg=bey.pvp.submitted?'⏳ 已發射，等 '+opp.name+' 發射…'
+  :(room.escrow?'🌀 第'+room.round+'局，選陀螺發射！對手 '+opp.name+(opp.submitted?' 已發射':'')
+               :'👥 配對成功！對手 '+opp.name+'，雙方發射才扣注 '+fmt(BEY_STAKE))
+  +'（'+secs+'秒）';
+ const sig=JSON.stringify([room.phase,room.round,room.players,room.escrow,room.score,Math.ceil(secs/5)]);
+ if(sig!==bey.pvp.sig||force){bey.pvp.sig=sig;if(bey.phase!=='power')renderBey()}
+}
+function beyApplyAbort(room){
+ beyStopPoll();window.__beyPvpLock=false;
+ if(room.myBalance!=null&&bey.pvp.escrow){wallet.balance=room.myBalance;saveWallet()}
+ bey.pvp.escrow=false;bey.phase='aborted';bey.score=room.score.slice();
+ bey.msg='🌀 '+(room.abortReason||'這場取消，沒扣錢');
+ renderBey();
+}
+function beyApplyDone(room){
+ beyStopPoll();
+ bey.phase='done';bey.score=room.score.slice();bey.round=room.round;
+ if(!bey.pvp.appliedSettle){
+  bey.pvp.appliedSettle=true;
+  const win=room.winner===bey.pvp.myIndex;
+  const net=win?room.net:-BEY_STAKE;
+  window.__beyPvpLock=false;
+  if(room.myBalance!=null)wallet.balance=room.myBalance;
+  let refill='';
+  if(wallet.balance<=0){wallet.balance=50000;refill='・💝 沒錢了免費補滿 '+fmt(50000)}
+  saveWallet();settledKeys.add(room.id);
+  recordStat('戰鬥陀螺X',net); // 福利buff/自動廣播/名片同套
+  const title=(win?'🏆 你贏整場 ':'💥 '+room.winnerName+' 贏整場 ')+room.score[0]+' : '+room.score[1];
+  bey.msg=title+(room.settleReason?'・'+room.settleReason:'')
+   +'・淨'+(net>0?'贏 +':'輸 −')+fmt(Math.abs(net))+refill;
+  if(win){coinBurst();sfx('win')}
+  toast('<div class="settleAmt '+(net>0?'win':'lose')+'">'+(net>0?'+':'−')+fmt(Math.abs(net))+'</div>'
+   +'<div class="settleLabel">🌀 戰鬥陀螺X PvP・'+title+'</div>'
+   +'<div class="settleFormula">固定下注 '+fmt(BEY_STAKE)+'・先到4分・錢包 '+fmt(wallet.balance)+'</div>');
+ }
+ renderBey();
+}
+function beyStartPvpBattle(room){
+ const r=room.result,rng=beySeedRng(r.seed);
+ const cfgA=BEY_CONFIGS.find(c=>c.id===r.cfgIds[0])||bey.mine;
+ const cfgB=BEY_CONFIGS.find(c=>c.id===r.cfgIds[1])||bey.ai;
+ bey.st={tops:[beyNewTop(cfgA,0,r.powers[0],rng),beyNewTop(cfgB,1,r.powers[1],rng)],
+  t:0,done:false,winner:-1,finish:'',points:0,events:[]};
+ bey.phase='battle';bey.fx=[];
+ bey.msg='3・2・1・發射！'+room.players[0].name+' VS '+room.players[1].name;
+ renderBey();
+ beyAnimate(rng,()=>{
+  const winRound=r.winner===bey.pvp.myIndex;
+  bey.score=r.score.slice();
+  const roundTitle=(winRound?'🎉 你':'💥 '+room.players[r.winner].name)
+   +' '+beyFinishName(r.finish)+' +'+r.points+'分';
+  bey.msg=roundTitle+'・比分 '+r.score[0]+' : '+r.score[1];
+  drawBeyArena();
+  const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
+  beyApi('ack').then(j=>{
+   const pending=bey.pvp.pendingView;bey.pvp.pendingView=null;
+   if(j&&j.ok)beyApplyView(j,true);
+   else if(pending)beyApplyView(pending,true);
+  });
+ });
+}
+function beyAnimate(rng,onDone){
+ let last=performance.now(),acc=0;
+ const frame=now=>{
+  if(!bey||bey.phase!=='battle')return;
+  acc+=Math.min(0.05,(now-last)/1000);last=now;
+  while(acc>=1/60&&!bey.st.done){beyStep(bey.st,1/60,rng);acc-=1/60}
+  bey.st.events.splice(0).forEach(ev=>{
+   if(ev.kind==='hit'){sfx('card');bey.fx.push({x:ev.x,y:ev.y,t:0,power:ev.power})}
+   if(ev.kind==='dash'){const sides=beySides();
+    bey.msg='⚡ '+sides[ev.who].cfg.name+' 極限衝刺！';
+    const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg}
+   if(ev.kind==='burst'){sfx('register');
+    const tp=bey.st.tops[ev.who];bey.fx.push({x:tp.x,y:tp.y,t:0,power:2.2,burst:true})}
+   if(ev.kind==='over'||ev.kind==='xtreme')sfx('register');
+  });
+  drawBeyArena();
+  if(bey.st.done){onDone();return}
+  beyRaf=requestAnimationFrame(frame);
+ };
+ beyRaf=requestAnimationFrame(frame);
+}
+function beyLaunchBtn(){
+ if(!bey||bey.phase==='battle')return;
+ if(bey.mode==='ai'&&bey.phase==='done'){
+  bey.score=[0,0];bey.round=1;bey.betPlaced=false;bey.phase='pick';bey.st=null;
+  bey.aiOpp=drawAiOpponents(1)[0];bey.ai=beyRandomCfg();
+  bey.msg='🤖 '+bey.aiOpp.name+' 進來了！新的一場，先到4分，選陀螺發射';
+  renderBey();return}
+ if(bey.phase==='pick'){
+  if(bey.mode==='ai'&&!bey.betPlaced&&wallet.balance<BEY_STAKE){
+   toast('<div class="settleLabel">錢不夠下注 '+fmt(BEY_STAKE)+'</div>');renderBey();return}
+  if(bey.mode==='pvp'&&bey.pvp.submitted)return;
+  bey.phase='power';bey.power=0.35;bey.powerDir=1;
+  bey.msg='力道條跑到最滿時，再按一次放開發射！';
+  renderBey();
+  clearInterval(beyPowerTimer);
+  beyPowerTimer=setInterval(()=>{
+   if(!bey||bey.phase!=='power'){clearInterval(beyPowerTimer);return}
+   bey.power+=bey.powerDir*0.022;
+   if(bey.power>=1){bey.power=1;bey.powerDir=-1}
+   if(bey.power<=0.35){bey.power=0.35;bey.powerDir=1}
+   const bar=document.querySelector('.beyPower i'),lab=document.querySelector('.beyPower span');
+   if(bar)bar.style.width=Math.round(bey.power*100)+'%';
+   if(lab)lab.textContent='發射力道 '+Math.round(bey.power*100)+'%';
+  },30);
+  return;
+ }
+ if(bey.phase==='power'){
+  clearInterval(beyPowerTimer);sfx('chip');
+  if(bey.mode==='pvp'){ // 提交發射，伺服器判定；雙方都提交才扣注開打
+   bey.phase='pick';bey.pvp.submitted=true;
+   bey.msg='⏳ 已發射，等對手發射…';renderBey();
+   beyApi('launch',{power:Math.round(bey.power*1000)/1000}).then(j=>{
+    if(!j||!j.ok){bey.pvp.submitted=false;
+     bey.msg='🌀 '+(j&&j.msg?j.msg:'連不上雲端，再發射一次');renderBey();return}
+    beyApplyView(j,true)});
+   return;
+  }
+  if(!bey.betPlaced){ // 整場只扣一次注
+   if(!window.__walletDebit(BEY_STAKE)){bey.phase='pick';renderBey();return}
+   bey.betPlaced=true;
+   bey.id='bey-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+  }
+  const aiPower=0.86+Math.random()*0.18; // AI發射力道86%–104%，玩家抓準滿格才有優勢
+  bey.st={tops:[beyNewTop(bey.mine,0,bey.power,Math.random),
+                beyNewTop(bey.ai,1,aiPower,Math.random)],
+   t:0,done:false,winner:-1,finish:'',points:0,events:[]};
+  bey.phase='battle';bey.fx=[];
+  bey.msg='3・2・1・發射！'+bey.mine.name+' VS '+bey.aiOpp.name+' 的 '+bey.ai.name;
+  renderBey();
+  beyAnimate(Math.random,beyRoundDone);
+ }
+}
+function drawBeyTop(ctx,tp,cx,cy,scale){
+ const c=tp.cfg,r=0.135*scale;
+ const x=cx+tp.x*scale,y=cy+tp.y*scale;
+ ctx.save();ctx.translate(x,y);
+ // 地面影子（俯視光影）
+ ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.ellipse(4,r*0.5,r*1.02,r*0.46,0,0,7);ctx.fill();
+ if(tp.burstDone){ // 爆裂：刃/棘輪/軸心三件散開＋火花
+  [[-r*1.6,-r*0.8,c.color],[r*1.5,-r*0.5,c.color2],[0,r*1.2,'#c0c8d8']].forEach(p=>{
+   const mg=ctx.createRadialGradient(p[0]-r*0.2,p[1]-r*0.2,r*0.1,p[0],p[1],r*0.6);
+   mg.addColorStop(0,'#ffffff');mg.addColorStop(0.35,p[2]);mg.addColorStop(1,'#22222c');
+   ctx.fillStyle=mg;ctx.beginPath();ctx.arc(p[0],p[1],r*0.55,0,7);ctx.fill();
+   ctx.strokeStyle='#16161e';ctx.lineWidth=3;ctx.stroke()});
+  ctx.restore();return;
+ }
+ ctx.rotate(tp.angle);
+ // 金屬刃齒：漸層＋高光邊
+ for(let k=0;k<c.teeth;k++){const a=k/c.teeth*Math.PI*2;
+  ctx.save();ctx.rotate(a);
+  const mg=ctx.createLinearGradient(0,-r*0.4,r*1.2,r*0.4);
+  mg.addColorStop(0,'#f4f7ff');mg.addColorStop(0.3,c.color);mg.addColorStop(1,'#1c1c26');
+  ctx.fillStyle=mg;
+  ctx.beginPath();ctx.moveTo(r*0.5,-r*0.36);ctx.lineTo(r*1.22,0);ctx.lineTo(r*0.5,r*0.36);
+  ctx.closePath();ctx.fill();ctx.strokeStyle='rgba(10,10,16,.65)';ctx.lineWidth=2;ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(r*0.55,-r*0.3);ctx.lineTo(r*1.14,-r*0.03);ctx.stroke();
+  ctx.restore()}
+ // 刃盤（金屬放射漸層）
+ let g=ctx.createRadialGradient(-r*0.3,-r*0.3,r*0.1,0,0,r*0.88);
+ g.addColorStop(0,'#ffffff');g.addColorStop(0.28,c.color);g.addColorStop(0.78,'#34343f');g.addColorStop(1,'#14141c');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*0.84,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(10,10,16,.7)';ctx.lineWidth=3;ctx.stroke();
+ // 棘輪環＋刻痕
+ g=ctx.createRadialGradient(-r*0.2,-r*0.2,r*0.05,0,0,r*0.56);
+ g.addColorStop(0,'#ffffff');g.addColorStop(0.4,c.color2);g.addColorStop(1,'#5a4a1a');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*0.54,0,7);ctx.fill();ctx.stroke();
+ ctx.strokeStyle='rgba(20,20,28,.55)';ctx.lineWidth=3;
+ for(let k=0;k<12;k++){const a=k/12*Math.PI*2;
+  ctx.beginPath();ctx.moveTo(Math.cos(a)*r*0.44,Math.sin(a)*r*0.44);
+  ctx.lineTo(Math.cos(a)*r*0.53,Math.sin(a)*r*0.53);ctx.stroke()}
+ // 軸心＋中心螺絲高光
+ g=ctx.createRadialGradient(-r*0.08,-r*0.08,2,0,0,r*0.28);
+ g.addColorStop(0,'#ffffff');g.addColorStop(0.55,'#aeb8cc');g.addColorStop(1,'#3a4256');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*0.27,0,7);ctx.fill();ctx.stroke();
+ ctx.fillStyle='rgba(255,255,255,.9)';ctx.beginPath();ctx.arc(-r*0.09,-r*0.1,r*0.07,0,7);ctx.fill();
+ // 旋轉殘影弧
+ if(tp.spin>8){ctx.strokeStyle='rgba(255,255,255,'+Math.min(0.55,tp.spin/200)+')';
+  ctx.lineWidth=r*0.17;ctx.lineCap='round';
+  ctx.beginPath();ctx.arc(0,0,r*1.04,tp.angle*0.3,tp.angle*0.3+2.3);ctx.stroke();
+  ctx.strokeStyle='rgba(255,215,106,'+Math.min(0.4,tp.spin/280)+')';
+  ctx.beginPath();ctx.arc(0,0,r*1.16,tp.angle*0.3+3.1,tp.angle*0.3+4.6);ctx.stroke()}
+ ctx.restore();
+ // 轉速條
+ const w=r*2.1,bx=x-w/2,by=y-r*1.6;
+ ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(bx-2,by-2,w+4,12);
+ ctx.fillStyle=tp.spin>45?'#37e08a':tp.spin>20?'#ffd76a':'#ff5a4a';
+ ctx.fillRect(bx,by,w*Math.max(0,Math.min(1,tp.spin/100)),8);
+}
+function drawBeyArena(){
+ const cv=$('beyCanvas');if(!cv||!bey)return;
+ const ctx=cv.getContext('2d'),S=cv.width,cx=S/2,cy=S/2,scale=S*0.455;
+ ctx.clearRect(0,0,S,S);
+ // 競技盤外框（俯視、金屬邊＋螺絲）
+ let g=ctx.createRadialGradient(cx,cy,scale*0.2,cx,cy,scale*1.1);
+ g.addColorStop(0,'#3a4a66');g.addColorStop(0.85,'#1c2739');g.addColorStop(1,'#0c1220');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*1.09,0,7);ctx.fill();
+ ctx.strokeStyle='#ffd76a';ctx.lineWidth=6;ctx.stroke();
+ for(let k=0;k<12;k++){const a=k/12*Math.PI*2,sx=cx+Math.cos(a)*scale*1.04,sy=cy+Math.sin(a)*scale*1.04;
+  const sg=ctx.createRadialGradient(sx-3,sy-3,1,sx,sy,9);
+  sg.addColorStop(0,'#fff');sg.addColorStop(1,'#5a6478');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,8,0,7);ctx.fill()}
+ // 盤面（藍色競技場＋放射紋＋同心圈）
+ g=ctx.createRadialGradient(cx-scale*0.25,cy-scale*0.3,40,cx,cy,scale);
+ g.addColorStop(0,'#4a9be0');g.addColorStop(0.55,'#1f62a8');g.addColorStop(0.88,'#123f74');g.addColorStop(1,'#0a2a52');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=3;
+ for(let k=0;k<24;k++){const a=k/24*Math.PI*2;
+  ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale*0.18,cy+Math.sin(a)*scale*0.18);
+  ctx.lineTo(cx+Math.cos(a)*scale*0.97,cy+Math.sin(a)*scale*0.97);ctx.stroke()}
+ [0.72,0.45,0.18].forEach(f=>{ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=4;
+  ctx.beginPath();ctx.arc(cx,cy,scale*f,0,7);ctx.stroke()});
+ // 齒輪軌道 Xtreme Line（外圈金色齒）
+ ctx.strokeStyle='rgba(255,215,106,.9)';ctx.lineWidth=12;ctx.setLineDash([18,13]);
+ ctx.beginPath();ctx.arc(cx,cy,scale*0.93,0,7);ctx.stroke();ctx.setLineDash([]);
+ // 左右擊飛口 Over Zone＋下方極限口 Xtreme Zone（金色）
+ [[-1,0,'擊飛口2分','#ff5a4a'],[1,0,'擊飛口2分','#ff5a4a'],[0,1,'極限口3分','#ffd76a']].forEach(p=>{
+  const px=cx+p[0]*scale*0.99,py=cy+p[1]*scale*0.99;
+  ctx.fillStyle='#07070e';
+  ctx.beginPath();ctx.ellipse(px,py,p[0]?scale*0.13:scale*0.24,p[0]?scale*0.3:scale*0.13,0,0,7);ctx.fill();
+  ctx.strokeStyle=p[3];ctx.lineWidth=6;ctx.stroke();
+  ctx.fillStyle=p[3];ctx.font='900 '+Math.round(S*0.03)+'px sans-serif';ctx.textAlign='center';
+  ctx.fillText(p[2],px,py-(p[1]?scale*0.2:scale*0.37));});
+ ctx.fillStyle='rgba(255,255,255,.2)';ctx.font='900 '+Math.round(S*0.1)+'px sans-serif';
+ ctx.textAlign='center';ctx.fillText('X',cx,cy+S*0.035);
+ const _sides=beySides();
+ const tops=bey.st?bey.st.tops:[
+  {cfg:_sides[0].cfg,x:-0.62,y:0,spin:100,angle:0.6,burstDone:false},
+  {cfg:_sides[1].cfg,x:0.62,y:0,spin:100,angle:-0.6,burstDone:false}];
+ // 碰撞火花（放射火星＋閃光）
+ (bey.fx||[]).forEach(f=>{f.t+=0.055;
+  const fx=cx+f.x*scale,fy=cy+f.y*scale,alpha=Math.max(0,1-f.t*2.2);
+  const fg=ctx.createRadialGradient(fx,fy,2,fx,fy,44*(0.5+f.power));
+  fg.addColorStop(0,'rgba(255,255,230,'+(0.85*alpha)+')');
+  fg.addColorStop(0.4,'rgba(255,190,60,'+(0.55*alpha)+')');
+  fg.addColorStop(1,'rgba(255,120,30,0)');
+  ctx.fillStyle=fg;ctx.beginPath();ctx.arc(fx,fy,44*(0.5+f.power),0,7);ctx.fill();
+  ctx.strokeStyle='rgba(255,224,120,'+alpha+')';ctx.lineWidth=3.5;ctx.lineCap='round';
+  for(let k=0;k<(f.burst?14:8);k++){const a=k*0.785+f.t*5,len=(30+f.power*26)*(0.6+f.t);
+   ctx.beginPath();ctx.moveTo(fx,fy);
+   ctx.lineTo(fx+Math.cos(a)*len,fy+Math.sin(a)*len);ctx.stroke()}});
+ bey.fx=(bey.fx||[]).filter(f=>f.t<0.5);
+ tops.forEach(tp=>drawBeyTop(ctx,tp,cx,cy,scale));
+}
+function beyRoundDone(){
+ if(!bey||bey.phase!=='battle'||!bey.st.done)return;
+ const winRound=bey.st.winner===0,pts=bey.st.points||1;
+ bey.score[bey.st.winner]+=pts;
+ const finishName={'停轉':'停轉','擊飛':'擊飛 Over Finish','極限':'極限 Xtreme Finish','爆裂':'爆裂 Burst Finish','判定':'判定'}[bey.st.finish]||bey.st.finish;
+ const roundTitle=(winRound?'🎉 你':'💥 '+bey.aiOpp.name)+' '+finishName+' +'+pts+'分';
+ if(bey.score[0]>=4||bey.score[1]>=4){beySettle(roundTitle);return}
+ bey.phase='pick';bey.round++;
+ bey.ai=beyRandomCfg(); // 下一局AI換陀螺，玩家可換配置反制
+ bey.msg=roundTitle+'・比分 '+bey.score[0]+' : '+bey.score[1]+'・選陀螺打下一局';
+ drawBeyArena();
+ setTimeout(()=>{if(bey&&bey.mode==='ai'&&bey.phase==='pick')renderBey()},900);
+ const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
+}
+function beySettle(roundTitle){
+ bey.phase='done';
+ const win=bey.score[0]>=4;
+ const rate=payoutRates.bey==null?1:payoutRates.bey;
+ const net=win?Math.round(BEY_STAKE*rate):-BEY_STAKE;
+ if(win){wallet.balance+=BEY_STAKE+net;saveWallet()} // 下注已先扣，贏退注+贏額
+ const title=(win?'🏆 你贏整場 ':'💥 '+bey.aiOpp.name+' 贏整場 ')+bey.score[0]+' : '+bey.score[1];
+ bey.msg=roundTitle+'・'+title+'・淨'+(net>0?'贏 +':'輸 −')+fmt(Math.abs(net));
+ if(wallet.balance<=0){wallet.balance=50000;saveWallet();
+  bey.msg+='・💝 沒錢了免費補滿 '+fmt(50000)}
+ bey.betPlaced=false;
+ settledKeys.add(bey.id);recordStat('戰鬥陀螺X',net);
+ // v2.9.46 AI對手是排行榜150位真AI：輸贏±5萬記進他的名片與排行榜（倍率/福利是賭城出，不扣AI）
+ recordAiResults([{name:bey.aiOpp.name,game:'戰鬥陀螺X',
+  delta:win?-BEY_STAKE:BEY_STAKE,won:!win}]);
+ if(win){coinBurst();sfx('win')}
+ toast('<div class="settleAmt '+(net>0?'win':'lose')+'">'+(net>0?'+':'−')+fmt(Math.abs(net))+'</div>'
+  +'<div class="settleLabel">🌀 戰鬥陀螺X・'+title+'</div>'
+  +'<div class="settleFormula">固定下注 '+fmt(BEY_STAKE)+'・先到4分'
+  +(win&&rate!==1?'・主管倍率 '+Math.round(rate*100)+'%':'')
+  +'・錢包 '+fmt(wallet.balance)+'</div>');
+ setTimeout(()=>{if(bey&&bey.phase==='done')renderBey()},1100);
+ const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
+ drawBeyArena();
+}
+window.__openBey=openBey;window.__beyState=()=>bey;
+
 /* ---------- 小瑪莉（台灣經典水果機） ---------- */
 const MARI_SYMS=[
  {id:'apple',icon:'🍎',name:'蘋果',odds:5},{id:'orange',icon:'🍊',name:'橘子',odds:10},
@@ -4998,7 +5780,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 else bindCasino();
 
 /* ===== v2.3.3 滿版：遊戲畫面自動縮放一屏看完，不用拉 ===== */
-const FIT_IDS=['gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','slotScreen','mariScreen','bjScreen','diceScreen'];
+const FIT_IDS=['gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','slotScreen','mariScreen','bjScreen','diceScreen','beyScreen'];
 /* v2.6.5 棋盤/牌桌雙指縮放：倍率與平移記在元素上，單指操作照舊不擋按鈕 */
 function userZoomOf(el){return parseFloat(el.dataset.userZoom||'1')||1}
 function fitScreen(el){
