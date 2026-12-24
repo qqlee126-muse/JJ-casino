@@ -14,7 +14,7 @@ const RATE_DEFS=[['slot','🎰 拉霸機','拉霸機'],['mari','🍎 小瑪莉',
  ['ghost','👻 抽鬼牌','抽鬼牌'],['solitaire','🃏 接龍','接龍'],
  ['blackjack','🃏 21點','21點'],
  ['dicebig','🎲 骰子猜大小','骰子猜大小'],['dicesum','🎲 骰子猜點數','骰子猜點數'],
- ['dicetriple','🎲 骰子豹子','骰子豹子']]; // v2.9.38 骰子三台倍率 0%–200%
+ ['dicetriple','🎲 骰子豹子','骰子豹子']]; // v2.9.39 骰子三台倍率 0%–200%
 const clampRate=v=>Math.max(0,Math.min(2,Math.round((v==null||isNaN(Number(v))?1:Number(v))*100)/100));
 function defaultRates(){const o={};RATE_DEFS.forEach(d=>o[d[0]]=1);return o}
 function normRates(src){const o=defaultRates();
@@ -318,7 +318,7 @@ window.__maybeCompensate278=maybeCompensate278;
 if(nameConfirmed)maybeCompensate278(1500);
 
 /* ---------- 賭城場景 ---------- */
-const W=2600,H=5650; // v2.9.38 加骰子區一列，場地再加高 // v2.9.21 場地加大：桌距拉開、走道更寬
+const W=2600,H=5650; // v2.9.39 加骰子區一列，場地再加高 // v2.9.21 場地加大：桌距拉開、走道更寬
 // type: chess(休閒,不算錢) train(練功段位,不算錢) cup(盃賽算錢) money(麻將/撲克算錢) texas(買入) slot counter
 const TABLES=[
  // 櫃檯區（最上面）
@@ -343,7 +343,7 @@ const TABLES=[
  {id:'oldmaid',name:'抽鬼牌', sub:'撲克・算錢', icon:'👻', x:360, y:2460,w:330,h:170, kind:'money', act:'oldmaid', color:'#4a2d72'},
  {id:'uno',    name:'UNO',    sub:'彩色牌・算錢', icon:'🌈', x:1050, y:2460,w:330,h:170, kind:'money', act:'uno', color:'#1d5fa8'},
  {id:'texas',  name:'德州撲克',sub:'買入籌碼・算錢', icon:'♠️', x:1740,y:2460,w:330,h:170, kind:'texas', act:'texas', color:'#0f5132'},
- // 骰子區 v2.9.38 三台
+ // 骰子區 v2.9.39 三台
  {id:'dice-big',name:'骰子猜大小',sub:'🎲 大11-17・小4-10・豹子通吃',icon:'🎲',x:360,y:2700,w:330,h:170,kind:'dice',act:'big',color:'#7a1f3a'},
  {id:'dice-sum',name:'骰子猜點數',sub:'🎲 押總點數4-17・難中賠高',icon:'🎲',x:1050,y:2700,w:330,h:170,kind:'dice',act:'sum',color:'#1f4a8a'},
  {id:'dice-triple',name:'骰子豹子',sub:'🎲 三顆一樣・指定賠200倍',icon:'🎲',x:1740,y:2700,w:330,h:170,kind:'dice',act:'triple',color:'#5a1f7a'},
@@ -407,15 +407,15 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2938'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2938'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2939'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2939'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
 /* v2.9.21 場地加大重排：欄距 690→870、行距 380→500，走道更寬不擠 */
 (function(){
  const col={360:430,1050:1300,1740:2170};
- const row={470:520,900:1020,1280:1520,1680:2020,2080:2520,2460:3020,2700:3520}; // v2.9.38 骰子列
+ const row={470:520,900:1020,1280:1520,1680:2020,2080:2520,2460:3020,2700:3520}; // v2.9.39 骰子列
  TABLES.forEach(tb=>{tb.x=col[tb.x]||tb.x;tb.y=row[tb.y]||tb.y});
  slots.forEach((s,i)=>{s.x=[260,720,1880,2340][i];s.y=4020});
  mariTable.x=1300;mariTable.y=4020;
@@ -791,7 +791,7 @@ function drawTable(ctx,t,time){
     ctx.fillText(c[1],t.x+c[0]+26,t.y-18);ctx.font='26px sans-serif';ctx.fillText(c[2],t.x+c[0]+26,t.y+8);});
    ctx.fillStyle='#ffe27a';ctx.font='900 40px sans-serif';ctx.shadowColor='#000';ctx.shadowBlur=6;
    ctx.fillText('21',t.x,t.y+58);ctx.shadowBlur=0;}
-  if(t.kind==='dice'){ // v2.9.38 桌面骰子徽章（像素骰子＋點數）
+  if(t.kind==='dice'){ // v2.9.39 桌面骰子徽章（像素骰子＋點數）
    const faces=t.act==='big'?[6,5,4]:t.act==='sum'?[3,3,4]:[6,6,6];
    faces.forEach((f,i)=>{const dx=t.x-84+i*58,dy=t.y-56;
     pxR(ctx,dx,dy,48,48,'#fff');pxR(ctx,dx,dy,48,6,'#ffd76a');
@@ -3230,7 +3230,7 @@ function aiFairDelta(r,game,stake){ // 照各桌真實規則/賠率算輸贏，�
   if(v<0.443)return stake;
   if(v<0.528)return 0;
   return -stake;}
- if(name.startsWith('骰子')){ // v2.9.38 真實三顆骰子機率，跟真人同賠率
+ if(name.startsWith('骰子')){ // v2.9.39 真實三顆骰子機率，跟真人同賠率
   const d=[1+Math.floor(r()*6),1+Math.floor(r()*6),1+Math.floor(r()*6)];
   const pick=name==='骰子猜大小'?(r()<0.5?'big':'small')
    :name==='骰子猜點數'?4+Math.floor(r()*14)
@@ -3290,7 +3290,7 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
     const off=Math.floor(r()*LB_BUCKET);
     if(b===endB&&off>(ts/1000-b*LB_BUCKET))continue; // 這局還沒打完
     const _bjFrom=Math.floor(Date.UTC(2026,11,24,12,10,0)/1000); // v2.9.35 21點上線後AI才玩，之前金額不跳
-    const _diceFrom=Math.floor(Date.UTC(2026,11,24,13,40,0)/1000); // v2.9.38 骰子上線後AI才玩
+    const _diceFrom=Math.floor(Date.UTC(2026,11,24,13,40,0)/1000); // v2.9.39 骰子上線後AI才玩
     const _gn=b*LB_BUCKET>=_diceFrom?AI_GAMES.length:b*LB_BUCKET>=_bjFrom?AI_GAMES.length-3:AI_GAMES.length-4;
     const g=plan.slot?AI_GAMES[0]:AI_GAMES[1+Math.floor(r()*(_gn-1))]; // 拉霸至少100局，其餘隨機各桌
     const stake=[100,100,100,500,1000][Math.floor(r()*5)]; // 下注檔位跟真人一樣
@@ -4403,7 +4403,7 @@ function bjSettle(){
 }
 window.__openBlackjack=openBlackjack;
 
-/* ---------- v2.9.38 骰子三台：猜大小／猜點數／豹子，照賭城既有原則 ----------
+/* ---------- v2.9.39 骰子三台：猜大小／猜點數／豹子，照賭城既有原則 ----------
    三顆骰子真實機率；下注100/500/1000先扣、結算一次；
    贏錢照倍率面板（各台0%–200%）、福利buff與自動廣播走 recordStat 同一套。 */
 const DICE_SUM_ODDS={4:65,5:32,6:18,7:12,8:8,9:6,10:6,11:6,12:7,13:8,14:12,15:18,16:32,17:65};
