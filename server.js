@@ -13,18 +13,26 @@ const UP_URL = process.env.UPSTASH_REDIS_REST_URL || '';
 const UP_TOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
 let db = { players: {}, records: [] };
+let dbLoadOk=false; // v2.9.49 載入失敗不准存檔，空DB/佔位不准蓋真庫存
 async function loadDb() {
   if (UP_URL && UP_TOK) {
-    try {
-      const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),8000);
-      let r; try{ r = await fetch(UP_URL + '/get/jj-casino-db', { headers: { Authorization: 'Bearer ' + UP_TOK }, signal:_c.signal }); }finally{ clearTimeout(_t); }
-      const j = await r.json();
-      if (j && j.result) db = JSON.parse(j.result);
-      console.log('loaded from Upstash, players:', Object.keys(db.players).length);
-      return;
-    } catch (e) { console.log('Upstash load fail', e.message); }
+    for(let i=0;i<5;i++){ // v2.9.49 載入失敗重試，絕不用空DB開機再存回去蓋真資料
+      try {
+        const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),8000);
+        let r; try{ r = await fetch(UP_URL + '/get/jj-casino-db', { headers: { Authorization: 'Bearer ' + UP_TOK }, signal:_c.signal }); }finally{ clearTimeout(_t); }
+        if(!r.ok) throw new Error('upstash '+r.status);
+        const j = await r.json();
+        if (j && j.result) { db = JSON.parse(j.result); dbLoadOk=true;
+          console.log('loaded from Upstash, players:', Object.keys(db.players||{}).length); return; }
+        throw new Error('upstash empty');
+      } catch (e) { console.log('Upstash load fail', i, e.message);
+        await new Promise(r=>setTimeout(r,1000*(i+1))); }
+    }
+    console.log('Upstash load FAILED: saves blocked, empty DB will not overwrite cloud');
+    return; // dbLoadOk=false，writeDbOnce 會擋下所有存檔
   }
   try { db = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch (e) {}
+  dbLoadOk=true;
   console.log('loaded from file, players:', Object.keys(db.players || {}).length);
 }
 let saveTimer = null;
@@ -32,6 +40,7 @@ let saveTimer = null;
    每次存檔帶遞增序號，寫入嚴格排隊；saveDbNow 等真的寫進 Upstash 才回。 */
 let dbGen=0, savedGen=0, saveRunning=false; const saveWaiters=[];
 async function writeDbOnce(){
+  if(!dbLoadOk) throw new Error('db-not-loaded'); // v2.9.49
   const payload=JSON.stringify(db);
   if (UP_URL && UP_TOK) {
     const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),5000); // v2.9.48 存雲端逾時5秒
@@ -470,10 +479,42 @@ const SG_START=Date.parse('2026-12-28T00:00:00+08:00');
 const SG_INIT=1000000, SG_FEE=0.001425, SG_TAX=0.003;
 const SG_AI_POOL=['2330','2317','2454','2308','2382','2412','2881','2882','2891','1301','1303','2002','2303','3711','2357','3008','1216','2912','2207','2603','2615','2886','2892','2884','5871','3231','2379','3034','2408','2609'];
 const SG_AI_NAMES=['暗黑破壞神','蒼藍猛獸','夜之帝王','麻將魔王','拉霸修羅','影之賭聖','深淵凝視者','緋紅騎士','絕對零度','雷霆戰神','闇夜獵手','龍之傳人','不死鳥','幻影刺客','星辰守護者','血色薔薇','孤獨的狼','命運之子','虛空行者','聖光審判者','魔劍士','夜叉丸','九尾妖狐','冰封王座','烈焰魔女','暗影君主','天選之人','破滅之刃','蒼穹之翼','冥界使者','黑炎龍','白銀聖騎士','紫電狂刀','修羅場之王','賭場死神','牌桌霸主','連莊魔人','天胡傳說','鬼牌獵人','大老二之神','德州狂徒','小瑪莉女王','練功房霸王','挑戰盃之巔','接龍賢者','排七戰神','撿紅點魔導師','UNO破壞者','蒼藍賭徒','最終兵器','蒼穹霸主','幽冥使者','櫻花劍客','雷霆女神','深海巨獸','火焰領主','冰霜女王','暗影獵手','光明騎士','混沌魔王','星塵旅人','月光女巫','太陽神子','風暴之眼','大地守護者','天空之城主','海洋之心','森林精靈王','沙漠之狐','雪山飛狐','夜行者','破曉者','黃昏騎士','午夜魔術師','黎明戰士','鋼鐵俠客','翡翠龍','紅寶石公主','藍寶石王子','鑽石獵人','黃金賭徒','白銀槍手','青銅武士','黑鐵將軍','紫金法師','天行者','地行者','海行者','空行者','夢行者','幻影女王','魅影刺客','鬼影忍者','神影戰士','魔影法師','龍騎士','鳳凰女','麒麟兒','玄武將','白虎君','青龍使','朱雀姬','騰蛇君','勾陳將','太歲星君','賭神傳人','牌王之王','麻將天后','拉霸皇帝','德州女王','大老二王子','撿紅點公主','排七騎士','抽鬼牌獵人','接龍大師','練功狂人','挑戰者聯盟','幸運女神','財神爺','福星高照','招財貓王','進寶童子','金元寶','銀元寶','銅錢串','夜市霸主','珍奶女王','鹽酥雞王子','雞排俠客','臭豆腐魔王','滷肉飯之神','牛肉麵大師','小籠包公主','鳳梨酥王子','太陽餅騎士','黑糖珍珠姬','冬瓜茶俠','愛玉仙子','仙草魔王','豆花女王','機車騎士','捷運俠客','高鐵王子','台鐵公主','公車司機王','便利商店之神','夜市女王','廟口霸主','漁港之子','山林獵人'];
+function sgIsPlaceholder(a){ return !!a && Math.round(a.cash||0)===SG_INIT &&
+  !Object.keys(a.holdings||{}).length && !(a.trades||[]).length && !(a.seq||0); }
+function sgRestoreKnown(g){ // v2.9.49 J爸庫存被佔位重置：恢復台積電400股+現金150792，只補佔位不動真帳
+  const k=norm('J爸'), a=g.accounts[k];
+  if(a && !sgIsPlaceholder(a)) return false;
+  if(!a && !db.players[k]) return false; // 還沒這位玩家不先建
+  g.accounts[k]={name:'J爸',cash:150792,holdings:{'2330':{code:'2330',name:'台積電',shares:400,avgCost:2120}},
+    trades:[{id:'restore-20261225-jdad',ts:Date.now(),side:'buy',code:'2330',name:'台積電',shares:400,price:2120,fee:1208}],
+    createdAt:(a&&a.createdAt)||Date.now(),seq:Math.max(1,(a&&a.seq)||0),updatedAt:Date.now(),
+    restored:'20261225-jdad-2330x400-cash150792'};
+  saveDb(); return true; }
 function sgDb(){ if(!db.stockGame||typeof db.stockGame!=='object')db.stockGame={accounts:{},ai:{}};
-  if(!db.stockGame.accounts)db.stockGame.accounts={}; if(!db.stockGame.ai)db.stockGame.ai={}; return db.stockGame; }
+  if(!db.stockGame.accounts||typeof db.stockGame.accounts!=='object')db.stockGame.accounts={};
+  if(!db.stockGame.ai||typeof db.stockGame.ai!=='object')db.stockGame.ai={};
+  sgRestoreKnown(db.stockGame); return db.stockGame; }
+function sgRestoreFromLocal(name,local){ // v2.9.49 雲端只剩佔位/本機有真庫存：用本機快照恢復，不重置
+  if(!local||typeof local!=='object')return false;
+  const g=sgDb(),k=norm(name),cur=g.accounts[k];
+  if(cur&&!sgIsPlaceholder(cur))return false;
+  const holds=Array.isArray(local.holdings)?local.holdings:[];
+  const cash=Math.round(Number(local.cash));
+  if(!(local.seq>0)||!isFinite(cash)||cash<0||cash>SG_INIT*3)return false;
+  if(!holds.length&&!(local.trades||[]).length)return false;
+  const holdings={}; let mv=0;
+  for(const h of holds){ const code=String(h.code||'').toUpperCase(),sh=Math.floor(Number(h.shares));
+    if(!/^[0-9A-Z]{4,6}$/.test(code)||!(sh>0)||sh>1000000)return false;
+    holdings[code]={code,name:String(h.name||code).slice(0,24),shares:sh,avgCost:Math.max(0,Number(h.avgCost)||0)};
+    mv+=sh*(Number(h.price)||Number(h.avgCost)||0); }
+  if(cash+mv>SG_INIT*3)return false;
+  g.accounts[k]={name:String(name).slice(0,24),cash,holdings,
+    trades:Array.isArray(local.trades)?local.trades.slice(-50):[],
+    createdAt:(cur&&cur.createdAt)||Date.now(),seq:local.seq,updatedAt:Date.now(),restored:'local-snapshot'};
+  saveDb(); return true; }
 function sgAccount(name){ const g=sgDb(),k=norm(name);
   if(!g.accounts[k]){ g.accounts[k]={name:String(name).slice(0,24),cash:SG_INIT,holdings:{},trades:[],createdAt:Date.now()}; saveDb(); }
+  sgRestoreKnown(g);
   return g.accounts[k]; }
 function sgSeedRand(seed){ let a=0; for(const c of seed)a=(Math.imul(a,31)+c.charCodeAt(0))|0;
   return ()=>{ a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296; }; }
@@ -1120,7 +1161,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { ok:false, error:'unauthorized' }, 401);
       const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt, credits:oldRec.credits, stockFavs:oldRec.stockFavs, stockFavsAt:oldRec.stockFavsAt, stockPhone:oldRec.stockPhone, stockPhoneAt:oldRec.stockPhoneAt } : {};
       delete db.players[norm(body.renamedFrom)];
-      { const g=sgDb(),ok2=norm(body.renamedFrom),nk=norm(body.name); if(g.accounts[ok2]&&!g.accounts[nk]){g.accounts[nk]=g.accounts[ok2];g.accounts[nk].name=String(body.name).slice(0,24);delete g.accounts[ok2];saveDb();} } // v2.9.43 J幣帳戶改名跟著走
+      { const g=sgDb(),ok2=norm(body.renamedFrom),nk=norm(body.name); if(g.accounts[ok2]&&(!g.accounts[nk]||sgIsPlaceholder(g.accounts[nk]))){g.accounts[nk]=g.accounts[ok2];g.accounts[nk].name=String(body.name).slice(0,24);delete g.accounts[ok2];saveDb();} } // v2.9.43 J幣帳戶改名跟著走
       const ok = upsertPlayer(body, body.authToken, {baseline: oldRec ? oldRec.balance : undefined}) === true;
       if (ok && carry.pwHash) { const nr=db.players[norm(body.name)];
         nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt;
@@ -1269,8 +1310,9 @@ const server = http.createServer(async (req, res) => {
     if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
     if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
     const existed = !!sgDb().accounts[norm(name)];
+    const restoredLocal = sgRestoreFromLocal(name, body.localAccount); // v2.9.49 佔位不蓋本機真庫存
     const acc = sgAccount(name);
-    if(!existed) await saveDbNow().catch(()=>{}); // v2.9.48 只有開戶才存，載入不塞存檔隊伍
+    if(!existed||restoredLocal||acc.restored) await saveDbNow().catch(()=>{});
     const byCode = await sgQuotesFor([acc]);
     const v = sgView(acc, byCode); sgSnapshot(acc, v.total);
     return sendJson(res, { ok:true, account: sgView(acc, byCode),
@@ -1346,7 +1388,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.48' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.49' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {

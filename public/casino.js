@@ -1472,16 +1472,18 @@ function sgRestoreLocal(){ // v2.9.48 本機先顯示上次餘額/庫存，不�
  try{const j=JSON.parse(localStorage.getItem(sgCacheKey())||'null');
   if(j&&j.account){sgAccountCache=j.account;sgAccountName=normName(curName);return sgAccountCache}}catch(e){}
  return null}
-function sgSetCache(acc){ // v2.9.44 舊回應(序號較小)不准蓋掉剛成交的新庫存
+function sgIsPlaceholderAcc(a){return !!a&&Math.round(a.cash||0)===1000000&&!(a.holdings||[]).length&&!(a.trades||[]).length&&!(a.seq||0)}
+function sgSetCache(acc){ // v2.9.44 舊回應不蓋新庫存；v2.9.49 佔位100萬不蓋本機真庫存
  if(!acc)return;
  if(sgAccountName!==normName(curName)){sgAccountCache=null;sgAccountName=normName(curName)}
+ if(sgAccountCache&&sgIsPlaceholderAcc(acc)&&!sgIsPlaceholderAcc(sgAccountCache))return;
  if(sgAccountCache&&(acc.seq||0)<(sgAccountCache.seq||0))return;
  sgAccountCache=acc;
  try{localStorage.setItem(sgCacheKey(),JSON.stringify({account:acc,at:Date.now()}))}catch(e){}}
 async function sgLoadAccount(){ // 同時間只抓一次，30秒定時器不疊加塞車
  sgRestoreLocal();
  if(sgLoadPromise)return sgLoadPromise;
- sgLoadPromise=(async()=>{const j=await sgFetch('/api/stock/account',{});
+ sgLoadPromise=(async()=>{const j=await sgFetch('/api/stock/account',{localAccount:sgAccountCache||undefined}); // v2.9.49 帶本機真庫存給雲端恢復佔位
   if(!j.ok)throw new Error(j.msg||j.error||'帳戶載入失敗');
   sgSetCache(j.account);sgStarted=j.started;return sgAccountCache})()
   .finally(()=>{sgLoadPromise=null});
