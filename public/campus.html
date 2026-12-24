@@ -730,10 +730,20 @@ function goldInscription(text,x,z,y,w,h,turn,depth=.22){
  for(let py=step/2;py<cv.height;py+=step)for(let px=step/2;px<cv.width;px+=step)
   if(img[(Math.floor(py)*cv.width+Math.floor(px))*4+3]>110)pts.push([px/cv.width-.5,.5-py/cv.height])
  const cell=step/scale,geo=new T.BoxGeometry(cell*1.04,cell*1.04,depth)
- const gold=new T.MeshStandardMaterial({color:0xffe066,metalness:.55,roughness:.16,emissive:0x8a6200,emissiveIntensity:.65})
- const o=new T.InstancedMesh(geo,gold,pts.length),m=new T.Matrix4(),q=new T.Quaternion().setFromEuler(new T.Euler(0,turn,0)),one=new T.Vector3(1,1,1)
+ // Sign-letter look: bright gold face, matte black returns (sides), thick body.
+ const goldFace=new T.MeshStandardMaterial({color:0xffd95e,metalness:.85,roughness:.2,emissive:0x9a6a00,emissiveIntensity:.5})
+ const blackSide=new T.MeshStandardMaterial({color:0x141210,metalness:.25,roughness:.55})
+ const o=new T.InstancedMesh(geo,[blackSide,blackSide,blackSide,blackSide,goldFace,blackSide],pts.length),m=new T.Matrix4(),q=new T.Quaternion().setFromEuler(new T.Euler(0,turn,0)),one=new T.Vector3(1,1,1)
+ // Halo backlight: blurred warm glow of the same glyphs, between wall and letters.
+ const gv=document.createElement('canvas');gv.width=cv.width;gv.height=cv.height
+ const gk=gv.getContext('2d');gk.textAlign='center';gk.textBaseline='middle';gk.font=k.font
+ gk.shadowColor='rgba(255,214,120,.95)';gk.shadowBlur=34;gk.fillStyle='rgba(255,232,170,.9)'
+ for(let i=0;i<5;i++)gk.fillText(text,cv.width/2,cv.height/2+fs*.03)
+ const glowTex=new T.CanvasTexture(gv);glowTex.colorSpace=T.SRGBColorSpace
+ const glow=new T.Mesh(new T.PlaneGeometry(w*1.04,h*1.22),new T.MeshBasicMaterial({map:glowTex,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.85}))
+ const go=new T.Vector3(0,0,.045).applyQuaternion(q);glow.position.set(x+go.x,z,y+go.z);glow.rotation.y=turn;glow.userData.house=owner;s.add(glow)
  pts.forEach(([u,v],i)=>{
-  const local=new T.Vector3(u*w,v*h,depth/2).applyQuaternion(q)
+  const local=new T.Vector3(u*w,v*h,depth/2+.15).applyQuaternion(q)
   m.compose(new T.Vector3(x+local.x,z+local.y,y+local.z),q,one);o.setMatrixAt(i,m)
  })
  o.userData.house=owner;o.castShadow=o.receiveShadow=true;s.add(o);return o
@@ -1140,7 +1150,7 @@ for(let j=0;j<16;j++){
 }
 for(let j=0;j<4;j++){
  let a=(1.5-j)*.139
- goldInscription('行政大樓'[j],54+11.15*sn(a),11.97,102.1-11.15*cs(a),6.49,1.15,pi-a,.14)
+ goldInscription('行政大樓'[j],54+11.15*sn(a),11.97,102.1-11.15*cs(a),6.49,1.15,pi-a,.36)
 }
 for(let j of [-1,1]){
  block(54+j*8.44,95.34,0,2.05,4.1,13.37,'e2dac6')
@@ -1156,7 +1166,7 @@ for(let j=-4;j<=4;j++){
  block(54+j*2.12,87.84,4.58,.12,.22,1.09,'686864')
  glassBox(54+j*1.51,95.87,.08,1.36,.39,3.77,'35464a')
 }
-goldInscription('行  政  大  樓',54,6.14,87.47,14,1.68,pi,.26)
+goldInscription('行  政  大  樓',54,6.14,87.47,14,1.68,pi,.55)
 owner='理學大樓'
 // Science Building south entrance
 for(let side of [-1,1]){
