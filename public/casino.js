@@ -401,8 +401,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2935'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2935'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2936'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2936'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -2517,7 +2517,7 @@ function showCasino(atTableId){
  if(!wallet.welcomed){wallet.welcomed=true;saveWallet();
   setTimeout(()=>toast('<div class="settleAmt win">'+fmt(50000)+'</div>'
    +'<div class="settleLabel">🎰 歡迎進 JJ 賭城！每人先給 '+fmt(50000)+' 籌碼</div>'
-   +'<div class="settleFormula">左下搖桿走路，走到桌邊坐下玩。籌碼是遊戲點數、不是真錢</div>',5200),450);}
+   +'<div class="settleFormula">左半面按住拖曳搖桿走路，走到桌邊坐下玩。籌碼是遊戲點數、不是真錢</div>',5200),450);}
 }
 function hideCasino(){const cs=$('casinoScreen');if(cs)cs.classList.add('hidden');running=false}
 window.__showCasino=showCasino;window.__hideCasino=hideCasino;
@@ -4597,36 +4597,56 @@ function guestNameEntry(){nameEntry('guest')}
 function bindCasino(){
  const cv=$('casinoCanvas');if(!cv)return;
  const joyEl=$('casinoJoy'),knob=$('casinoKnob');
+ /* v2.9.36 左半面浮動搖桿：任意位置按下，搖桿中心就在手指處；鬆開消失。點地板移動已拿掉 */
+ let joyOx=0,joyOy=0;
  function joyMove(e){
-  const r=joyEl.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
-  let dx=(e.clientX-cx)/(r.width/2),dy=(e.clientY-cy)/(r.height/2);
+  let dx=(e.clientX-joyOx)/55,dy=(e.clientY-joyOy)/55;
   const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}
+  if(l<0.12){dx=0;dy=0} // 死區，輕碰不亂走
   joy.dx=dx;joy.dy=dy;
   knob.style.transform='translate('+(dx*34)+'px,'+(dy*34)+'px)';
  }
- joyEl.addEventListener('pointerdown',e=>{joy.active=true;joy.id=e.pointerId;
-  joyEl.setPointerCapture(e.pointerId);joyMove(e);e.preventDefault()});
- joyEl.addEventListener('pointermove',e=>{if(joy.active&&e.pointerId===joy.id)joyMove(e)});
- const joyEnd=e=>{if(e.pointerId!==joy.id)return;joy.active=false;joy.dx=0;joy.dy=0;
-  knob.style.transform='translate(0,0)'};
- joyEl.addEventListener('pointerup',joyEnd);joyEl.addEventListener('pointercancel',joyEnd);
+ function joyStart(e){
+  joy.active=true;joy.id=e.pointerId;joyOx=e.clientX;joyOy=e.clientY;
+  const scr=$('casinoScreen'),sr=scr?scr.getBoundingClientRect():{left:0,top:0};
+  joyEl.style.left=(e.clientX-sr.left)+'px';joyEl.style.top=(e.clientY-sr.top)+'px';
+  joyEl.classList.add('on');player.dest=null;player.path=null;joyMove(e);
+ }
+ function joyStop(){joy.active=false;joy.id=null;joy.dx=0;joy.dy=0;
+  knob.style.transform='translate(0,0)';joyEl.classList.remove('on')}
+ /* 先手機就好：短邊<600的觸控裝置才浮動搖桿；iPad/電腦固定搖桿照舊 */
+ function isPhoneJoy(e){return e.pointerType!=='mouse'&&Math.min(window.innerWidth,window.innerHeight)<600}
+ function joyMoveFixed(e){const r=joyEl.getBoundingClientRect();
+  joyOx=r.left+r.width/2;joyOy=r.top+r.height/2;joyMove(e)}
+ joyEl.addEventListener('pointerdown',e=>{if(isPhoneJoy(e))return;
+  joy.active=true;joy.id=e.pointerId;try{joyEl.setPointerCapture(e.pointerId)}catch(err){}
+  joyMoveFixed(e);e.preventDefault()});
+ joyEl.addEventListener('pointermove',e=>{if(joy.active&&e.pointerId===joy.id&&!joyEl.classList.contains('on'))joyMoveFixed(e)});
+ const joyEndFixed=e=>{if(e.pointerId===joy.id&&!joyEl.classList.contains('on'))joyStop()};
+ joyEl.addEventListener('pointerup',joyEndFixed);joyEl.addEventListener('pointercancel',joyEndFixed);
  const cvPtrs=new Map();let pinch0=null,lastTap=0;
  cv.addEventListener('pointerdown',e=>{
   cvPtrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(cvPtrs.size===2){const p=[...cvPtrs.values()];
+  if(cvPtrs.size===2){const p=[...cvPtrs.values()];joyStop();
    pinch0={d:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y),z:viewZoom,
     cx:(p[0].x+p[1].x)/2,cy:(p[0].y+p[1].y)/2,px:panOff.x,py:panOff.y};
    player.dest=null;player.path=null;e.preventDefault();return}
+  const r=cv.getBoundingClientRect(),scale=effScale(r.width);
+  const wx=cam.x+(e.clientX-r.left)/scale,wy=cam.y+(e.clientY-r.top)/scale;
+  if(inStock(player.x,player.y)&&Math.hypot(wx-stockNpc.x,wy-(stockNpc.y-90))<150){openStockNpc();return} // 點營業員本人
+  if(isPhoneJoy(e)){ /* 手機：只用左半面浮動搖桿，點地板移動拿掉 */
+   if(e.clientX<r.left+r.width/2){try{cv.setPointerCapture(e.pointerId)}catch(err){}
+    joyStart(e);e.preventDefault()}
+   return}
+  /* iPad/電腦照舊：點地板走過去 */
   const now=Date.now();
   if(now-lastTap<320){setZoom(1);panOff={x:0,y:0};lastTap=0;
    toast('<div class="settleLabel">🔍 視野還原 100%</div>',900);return}
   lastTap=now;
-  const r=cv.getBoundingClientRect(),scale=effScale(r.width);
-  const wx=cam.x+(e.clientX-r.left)/scale,wy=cam.y+(e.clientY-r.top)/scale;
-  if(inStock(player.x,player.y)&&Math.hypot(wx-stockNpc.x,wy-(stockNpc.y-90))<150){openStockNpc();return} // 點營業員本人
   player.path=findPath(player.x,player.y,wx,wy);player.dest=player.path?player.path[player.path.length-1]:null;
  });
  cv.addEventListener('pointermove',e=>{
+  if(joy.active&&e.pointerId===joy.id){joyMove(e);e.preventDefault()}
   if(!cvPtrs.has(e.pointerId))return;
   cvPtrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(cvPtrs.size===2&&pinch0){const p=[...cvPtrs.values()];
@@ -4637,7 +4657,7 @@ function bindCasino(){
    panOff.y=pinch0.py-(((p[0].y+p[1].y)/2)-pinch0.cy)/scale;
    e.preventDefault()}
  });
- const cvEnd=e=>{cvPtrs.delete(e.pointerId);if(cvPtrs.size<2)pinch0=null};
+ const cvEnd=e=>{if(e.pointerId===joy.id)joyStop();cvPtrs.delete(e.pointerId);if(cvPtrs.size<2)pinch0=null};
  cv.addEventListener('pointerup',cvEnd);cv.addEventListener('pointercancel',cvEnd);
  cv.addEventListener('wheel',e=>{e.preventDefault();setZoom(viewZoom*(e.deltaY<0?1.1:0.9))},{passive:false});
  const zIn=$('casinoZoomIn'),zOut=$('casinoZoomOut'),zRst=$('casinoZoomVal');
