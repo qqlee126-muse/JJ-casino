@@ -2211,5 +2211,25 @@ addEventListener('resize', () => { labelTags(); dirty = true })
 apply()
 }
 
+</script><script>
+// 手機：雙指只縮 3D 地圖，不縮整頁；上下選單釘在可視畫面
+document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+function fitUI(){
+ const vv=window.visualViewport;if(!vv)return;
+ const s=vv.scale||1,k=1/s,ox=vv.offsetLeft,oy=vv.offsetTop;
+ const dxR=ox+vv.width-innerWidth,dyB=oy+vv.height-innerHeight;
+ const set=(sel,origin,dx,dy,extra='')=>{const el=document.querySelector(sel);if(el){el.style.transformOrigin=origin;el.style.transform=`translate(${dx}px,${dy}px) ${extra} scale(${k})`}};
+ set('header','top left',ox,oy);
+ set('#corner','top right',dxR,oy);
+ set('#layer','top left',ox,oy);
+ set('nav','bottom center',ox+vv.width/2-innerWidth/2,dyB,'translateX(-50%)');
+ set('footer','bottom left',ox,dyB);
+ set('#pad','bottom left',ox,dyB);
+ set('#journey','bottom center',ox+vv.width/2-innerWidth/2,dyB,'translateX(-50%)');
+ const ld=document.getElementById('loading');
+ if(ld){ld.style.transformOrigin='center';ld.style.transform=`translate(${ox+vv.width/2-innerWidth/2}px,${oy+vv.height/2-innerHeight/2}px) translate(-50%,-50%) scale(${k})`}
+}
+if(window.visualViewport){visualViewport.addEventListener('resize',fitUI);visualViewport.addEventListener('scroll',fitUI)}
+addEventListener('resize',fitUI);addEventListener('orientationchange',()=>setTimeout(fitUI,300));fitUI();
 </script></html>
-
