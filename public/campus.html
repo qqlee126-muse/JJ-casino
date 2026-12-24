@@ -19,16 +19,31 @@
 #joy:before,#joy:after{content:"";position:absolute;background:rgba(255,255,255,.35)}
 #joy:before{left:50%;top:8px;bottom:8px;width:1px}#joy:after{top:50%;left:8px;right:8px;height:1px}
 #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(22,105,122,.88);border:2px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.35);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px}
-#info{left:160px}
+#info{left:160px;bottom:84px}
 #attr{position:fixed;right:8px;bottom:2px;font-size:10px;color:rgba(255,255,255,.85);text-shadow:0 1px 3px #000}
 #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px;background:linear-gradient(#7fb2d9,#cfe4ef);z-index:5}
-@media(max-width:640px){#title h1{font-size:16px}#bar{top:auto;bottom:64px;right:10px}#legend{bottom:118px}}
+#nav{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:4px;background:rgba(20,32,40,.88);border-radius:14px;padding:6px;z-index:6}
+#nav button{border:0;border-radius:9px;padding:10px 16px;font-size:15px;font-weight:700;background:transparent;color:#e8f0f4;cursor:pointer;white-space:nowrap}
+#nav button.on{background:#a63d40;color:#fff}
+#journey{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);display:none;gap:6px;align-items:center;background:rgba(20,32,40,.88);color:#fff;border-radius:12px;padding:8px 10px;z-index:6;font-size:14px;white-space:nowrap}
+#journey button{border:0;border-radius:8px;padding:7px 12px;font-weight:700;background:#e8eef2;color:#24343e;cursor:pointer}
+#pad{position:fixed;right:22px;bottom:26px;width:124px;height:124px;z-index:6;display:none}
+#pad button{position:absolute;width:42px;height:42px;border-radius:50%;border:2px solid rgba(255,255,255,.7);background:rgba(255,255,255,.9);font-size:16px;cursor:pointer;touch-action:none}
+#pad [data-k=w]{left:41px;top:0}#pad [data-k=s]{left:41px;bottom:0}#pad [data-k=a]{left:0;top:41px}#pad [data-k=d]{right:0;top:41px}
+#corner{top:14px;right:14px;padding:8px;display:flex;gap:6px;align-items:center}
+#corner select{font-size:15px;font-weight:700;border:0;background:#e8eef2;border-radius:9px;padding:9px;max-width:38vw}
+#comp{font-weight:800;color:#a63d40;text-align:center;line-height:1}
+@media(max-width:640px){#nav button{padding:9px 10px;font-size:13px}#title{max-width:56vw}{#title h1{font-size:16px}#bar{top:auto;bottom:64px;right:10px}#legend{bottom:118px}}
 </style></head><body>
 <div id="c"></div><div id="load">衛星圖載入中…</div>
-<div class="card" id="title"><small>FENG CHIA UNIVERSITY</small><h1>逢甲大學 · 校園導覽</h1><p>衛星實景版預覽｜左下搖桿移動、拖曳畫面轉視角、雙指縮放、點建築看資料</p></div>
-<div class="card" id="bar"><button id="mReal" class="on">🛰 實景</button><button id="mSdg">⚡ 用電 SDG 7</button></div>
+<div class="card" id="title"><small>FENG CHIA UNIVERSITY</small><h1>逢甲大學 · 校園導覽</h1><p><span id="hint">拖曳旋轉　右鍵平移　滾輪縮放　點建築看資料</span></p></div>
+<div class="card" id="corner"><span id="comp">N<br>▲</span><select id="pick" aria-label="步行起點"></select></div>
+<div class="card" id="bar" style="top:74px"><button id="mReal" class="on">🛰 實景</button><button id="mSdg">⚡ 用電 SDG 7</button></div>
 <div class="card" id="info"></div><div id="joy"><div id="knob">✥</div></div>
 <div class="card" id="legend"><b>大樓年用電（114 年）</b><br></div>
+<div id="journey"><b id="status"></b><span id="flightControls"><button id="prev">上站</button> <button id="hold">暫停</button> <button id="next">下站</button></span><button id="quit">回全校</button></div>
+<div id="pad"><button data-k="w" aria-label="前進">▲</button><button data-k="a" aria-label="向左">◀</button><button data-k="s" aria-label="後退">▼</button><button data-k="d" aria-label="向右">▶</button></div>
+<nav id="nav"><button id="fly">飛行導覽</button><button id="walk">步行</button><button id="light">光線 · 日間</button></nav>
 <div id="attr">衛星圖 © Esri, Maxar, Earthstar Geographics｜建築輪廓 © OpenStreetMap contributors</div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.149.0/three.min.js"></script>
 <script>
@@ -111,35 +126,85 @@ const lg=document.getElementById('legend');
  lg.innerHTML+=`<i style="background:${i<5?DATA.colors[i]:'#c9ced1'}"></i>${t}<br>`});
 document.getElementById('mReal').onclick=()=>setMode('real');
 document.getElementById('mSdg').onclick=()=>setMode('sdg');
-// ---- 相機操作 ----
+// ---- 相機操作（原版 campus3d 操控：飛行導覽/步行/光線/方向鍵盤 + 搖桿） ----
 let az=-.65,el=.55,dist=640,target=new THREE.Vector3(240,0,-55);
-function applyCam(){cam.position.set(target.x+dist*Math.cos(el)*Math.sin(az),dist*Math.sin(el),target.z+dist*Math.cos(el)*Math.cos(az));cam.lookAt(target)}
+let viewMode='orbit',keys=new Set(),foot=new THREE.Vector3(-6,1.66,77),yaw=0,tilt=0,elapsed=0,segment=-1,hold=false;
+const steps=[['西門',-25,76,23,28,72,6],['榕榕大道',46,72,29,149,70,5],['圖書館',164,106,38,241,93,11],['人言大樓',222,43,19,223,-16,20],['工學館',217,39,43,141,16,7],['大草坪',175,-14,56,119,-102,5],['學思樓',107,-188,39,33,-231,15],['體育館',258,-145,56,230,-233,12],['綜合運動場',378,-113,91,276,-156,3],['共善樓',511,-95,49,446,16,5],['春雨塘',382,96,45,320,73,3],['丘逢甲紀念館',163,75,29,179,131,10]];
+const spots={'西門':[-6,77,9,76,6],'榕榕大道':[40,72,146,68,2],'圖書館':[198,92,222,92,9],'人言大樓':[223,33,223,-15,20],'工學館':[218,20,180,21,8],'大草坪':[122,-60,119,-132,3],'學思樓':[107,-188,39,-231,15],'體育館':[258,-145,230,-233,12],'共善樓':[370,37.4,425,35,6],'丘逢甲紀念館':[181,88,178,123,8],'行政大樓':[54,76,54,92,6],'商學大樓':[334,100,334,130,15],'資訊電機館':[315,-10,315,21,10],'學思園':[114,-195,114,-219,4],'春雨塘':[332,95,332,78,3],'綜合運動場':[276,-120,276,-156,4]};
+const pickSel=document.getElementById('pick');
+pickSel.innerHTML='<option value="">全校鳥瞰</option>'+Object.keys(spots).map(n=>`<option>${n}</option>`).join('');
+const $=id=>document.getElementById(id);
+function applyCam(){
+ if(viewMode==='walk'){cam.fov=72;cam.position.copy(foot);
+  cam.lookAt(foot.x+Math.sin(yaw)*Math.cos(tilt),foot.y+Math.sin(tilt),foot.z-Math.cos(yaw)*Math.cos(tilt));
+  $('comp').style.transform='rotate('+(-yaw)+'rad)';cam.updateProjectionMatrix();return}
+ if(viewMode==='fly')return; // travel() 處理
+ cam.fov=42;cam.position.set(target.x+dist*Math.cos(el)*Math.sin(az),dist*Math.sin(el),target.z+dist*Math.cos(el)*Math.cos(az));
+ cam.lookAt(target);$('comp').style.transform='rotate('+(-az)+'rad)';cam.updateProjectionMatrix();
+}
 function resize(){cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)}
 addEventListener('resize',resize);resize();
+function changeMode(next){viewMode=next;keys.clear();hold=false;
+ $('journey').style.display=next==='orbit'?'none':'flex';
+ $('pad').style.display=next==='walk'?'block':'none';
+ $('flightControls').style.display=next==='fly'?'inline':'none';
+ $('walk').classList.toggle('on',viewMode==='walk');$('fly').classList.toggle('on',viewMode==='fly');
+ $('hold').textContent='暫停';
+ $('hint').textContent=next==='walk'?'拖曳環視 · WASD 或方向鍵移動 · Esc 返回':next==='fly'?'自動飛行 · 可暫停或切換站點 · Esc 返回':'拖曳旋轉　右鍵平移　滾輪縮放　點建築看資料';
+}
+function full(){changeMode('orbit');az=-.65;el=.55;dist=640;target.set(240,0,-55);pickSel.value='';$('info').style.display='none'}
+function startWalk(n){if(!spots[n])n='西門';const [x,y,x1,y1,h]=spots[n];
+ changeMode('walk');pickSel.value=n;foot.set(x,1.66,y);
+ yaw=Math.atan2(x1-x,y-y1);tilt=Math.atan2(h-1.66,Math.hypot(x1-x,y1-y));
+ $('status').textContent='步行起點 · '+n}
+function startTour(i=0){changeMode('fly');elapsed=i*8;segment=i;
+ $('status').textContent=String(i+1).padStart(2,'0')+' / '+steps.length+'　'+steps[i][0]}
+$('walk').onclick=()=>viewMode==='walk'?full():startWalk(pickSel.value);
+$('fly').onclick=()=>viewMode==='fly'?full():startTour();
+$('quit').onclick=full;
+$('hold').onclick=()=>{if(elapsed>=steps.length*8-3.05)return startTour();hold=!hold;$('hold').textContent=hold?'繼續':'暫停'};
+$('prev').onclick=()=>startTour((segment+steps.length-1)%steps.length);
+$('next').onclick=()=>startTour((segment+1)%steps.length);
+pickSel.onchange=()=>{if(pickSel.value)startWalk(pickSel.value);else full()};
+// 光線 · 日間/夕照/夜景
+const cycle=['日間','夕照','夜景'];let lightI=0;
+const hemi=scene.children.find(o=>o.isHemisphereLight);
+function setLight(i){lightI=i;$('light').textContent='光線 · '+cycle[i];
+ if(i===0){scene.background.set(0x9fc6e2);scene.fog.color.set(0xbcd6e8);sun.color.set(0xfff2dd);sun.intensity=1.55;sun.position.set(-260,420,180);hemi.intensity=.95}
+ if(i===1){scene.background.set(0xf2b98a);scene.fog.color.set(0xeec39e);sun.color.set(0xff9a4d);sun.intensity=1.35;sun.position.set(-520,130,240);hemi.intensity=.65}
+ if(i===2){scene.background.set(0x101c2e);scene.fog.color.set(0x16263c);sun.color.set(0x9db8e8);sun.intensity=.35;sun.position.set(200,420,-260);hemi.intensity=.32}}
+$('light').onclick=()=>setLight((lightI+1)%3);
 const ptrs=new Map();let moved=0,lastPinch=0;
 const elc=ren.domElement;
-elc.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,[e.clientX,e.clientY]);moved=0;elc.setPointerCapture(e.pointerId)});
+elc.addEventListener('contextmenu',e=>e.preventDefault());
+elc.addEventListener('pointerdown',e=>{ptrs.set(e.pointerId,[e.clientX,e.clientY,e.button]);moved=0;elc.setPointerCapture(e.pointerId)});
 elc.addEventListener('pointermove',e=>{
- if(!ptrs.has(e.pointerId))return;const [px,py]=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
- if(ptrs.size===1){az-=(e.clientX-px)*.005;el=Math.min(1.35,Math.max(.12,el+(e.clientY-py)*.004));moved+=Math.abs(e.clientX-px)+Math.abs(e.clientY-py)}
+ if(!ptrs.has(e.pointerId))return;const [px,py,btn]=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY,btn]);
+ const dx=e.clientX-px,dy=e.clientY-py;moved+=Math.abs(dx)+Math.abs(dy);
+ if(viewMode==='walk'&&ptrs.size===1){yaw+=dx*.005;tilt=Math.max(-.6,Math.min(.9,tilt-dy*.004));return}
+ if(ptrs.size===1){
+   if(btn===2){const fx=-Math.sin(az),fz=-Math.cos(az),rx=-fz,rz=fx,k=dist/900;
+     target.x=Math.max(-80,Math.min(590,target.x-(rx*dx-fx*dy)*k));
+     target.z=Math.max(-320,Math.min(200,target.z-(rz*dx-fz*dy)*k));}
+   else{az-=dx*.005;el=Math.min(1.35,Math.max(.12,el+dy*.004))}}
  else if(ptrs.size===2){const p=[...ptrs.values()];const d=Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
-   if(lastPinch)dist=Math.min(1600,Math.max(120,dist*lastPinch/d));lastPinch=d;moved+=5}
+   if(lastPinch&&viewMode==='orbit')dist=Math.min(1600,Math.max(120,dist*lastPinch/d));lastPinch=d}
 });
-const up=e=>{if(ptrs.size===1&&moved<6)pick(e);ptrs.delete(e.pointerId);if(ptrs.size<2)lastPinch=0};
+const up=e=>{if(ptrs.size===1&&moved<6&&viewMode==='orbit')pick(e);ptrs.delete(e.pointerId);if(ptrs.size<2)lastPinch=0};
 elc.addEventListener('pointerup',up);elc.addEventListener('pointercancel',e=>ptrs.delete(e.pointerId));
-elc.addEventListener('wheel',e=>{e.preventDefault();dist=Math.min(1600,Math.max(120,dist*(e.deltaY>0?1.1:.9)))},{passive:false});
+elc.addEventListener('wheel',e=>{e.preventDefault();if(viewMode==='orbit')dist=Math.min(1600,Math.max(120,dist*(e.deltaY>0?1.1:.9)))},{passive:false});
 const ray=new THREE.Raycaster();
 function pick(e){
  ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1),cam);
- const hit=ray.intersectObjects(meshes.map(o=>o.m))[0];const info=document.getElementById('info');
+ const hit=ray.intersectObjects(meshes.map(o=>o.m))[0];const info=$('info');
  if(!hit){info.style.display='none';return}
  const b=hit.object.userData,v=DATA.vals[b.n];
  info.innerHTML=`<b>${b.n}</b><div>${b.f?'地上 '+b.f+' 層 · ':''}高約 ${b.h} 公尺<br>⚡ 114 年用電：${v==null?'沒有對到電表':Math.round(v/10000)+' 萬度'}</div>`;
  info.style.display='block';
  target.set(b.a?b.a[0]:240,0,b.a?b.a[1]:-55);
 }
-// 左下虛擬搖桿移動(依視角方向),拖曳畫面轉視角
-let joyVec=[0,0];const joy=document.getElementById('joy'),knob=document.getElementById('knob');let joyId=null;
+// 左下虛擬搖桿（保留，手機）+ 左下方向鍵盤在右下（步行時）
+let joyVec=[0,0];const joy=$('joy'),knob=$('knob');let joyId=null;
 function joyMove(e){const r=joy.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
  let dx=e.clientX-cx,dy=e.clientY-cy;const d=Math.hypot(dx,dy),max=42;
  if(d>max){dx*=max/d;dy*=max/d}knob.style.transform=`translate(${dx}px,${dy}px)`;joyVec=[dx/max,dy/max]}
@@ -147,15 +212,42 @@ joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(j
 joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyMove(e)});
 const joyUp=e=>{if(e.pointerId===joyId){joyId=null;joyVec=[0,0];knob.style.transform=''}};
 joy.addEventListener('pointerup',joyUp);joy.addEventListener('pointercancel',joyUp);
-addEventListener('keydown',e=>{const k={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]}[e.key];if(k)joyVec=k});
-addEventListener('keyup',()=>{if(joyId===null)joyVec=[0,0]});
+for(const b of document.querySelectorAll('#pad button')){
+ b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);keys.add(b.dataset.k)});
+ const off=()=>keys.delete(b.dataset.k);
+ b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('lostpointercapture',off);
+}
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+ if(k==='escape'){full();return}
+ if(['w','s','a','d','arrowup','arrowdown','arrowleft','arrowright','shift'].includes(k)&&e.target!==pickSel){e.preventDefault();keys.add(k)}});
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+addEventListener('blur',()=>keys.clear());
 let lastT=performance.now();
-function stepJoy(now){const dt=Math.min(.05,(now-lastT)/1000);lastT=now;
- if(joyVec[0]||joyVec[1]){const sp=(60+dist*.45)*dt;
-  // 畫面前方(搖桿上)=朝 target 視線方向的地面投影
-  const fx=-Math.sin(az),fz=-Math.cos(az),rx=-fz,rz=fx;
+function travel(now){const dt=Math.min(.05,(now-lastT)/1000);lastT=now;
+ if(viewMode==='walk'){
+  let f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'))-joyVec[1];
+  let r=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'))+joyVec[0];
+  const m=Math.max(1,Math.hypot(f,r)),sp=(keys.has('shift')?10:4.8)*dt/m;
+  foot.x=Math.max(-48,Math.min(555,foot.x+(f*Math.sin(yaw)+r*Math.cos(yaw))*sp));
+  foot.z=Math.max(-281,Math.min(175,foot.z+(-f*Math.cos(yaw)+r*Math.sin(yaw))*sp));
+ }else if(viewMode==='fly'){
+  if(!hold)elapsed=Math.min(steps.length*8-3.05,elapsed+dt);
+  const i=Math.floor(elapsed/8),t=elapsed%8,[n,x,y,z,u,v,h]=steps[i],next=steps[(i+1)%steps.length];
+  if(segment!==i){segment=i;$('status').textContent=String(i+1).padStart(2,'0')+' / '+steps.length+'　'+n}
+  const q=Math.min(1,t/5),ease=THREE.MathUtils.smootherstep(t,5,8);
+  const offset=new THREE.Vector3(x-u,z-h,y-v).applyAxisAngle(new THREE.Vector3(0,1,0),.29*q);
+  const eye=new THREE.Vector3(u,h,v).add(offset),aim=new THREE.Vector3(u,h,v);
+  eye.lerp(new THREE.Vector3(next[1],next[3],next[2]),ease);eye.y+=57*Math.sin(Math.PI*ease);
+  aim.lerp(new THREE.Vector3(next[4],next[6],next[5]),ease);
+  cam.fov=58;cam.position.copy(eye);cam.lookAt(aim);cam.updateProjectionMatrix();
+  $('comp').style.transform='rotate('+Math.atan2(eye.x-aim.x,eye.z-aim.z)+'rad)';
+  if(elapsed>=steps.length*8-3.05){hold=true;$('hold').textContent='重播'}
+ }else if(joyVec[0]||joyVec[1]){
+  const sp=(60+dist*.45)*dt,fx=-Math.sin(az),fz=-Math.cos(az),rx=-fz,rz=fx;
   target.x=Math.max(-80,Math.min(590,target.x+(rx*joyVec[0]-fx*joyVec[1])*sp));
-  target.z=Math.max(-320,Math.min(200,target.z+(rz*joyVec[0]-fz*joyVec[1])*sp));}}
+  target.z=Math.max(-320,Math.min(200,target.z+(rz*joyVec[0]-fz*joyVec[1])*sp));
+ }
+}
 ground();
-(function loop(now){requestAnimationFrame(loop);stepJoy(now||performance.now());applyCam();ren.render(scene,cam)})();
+(function loop(now){requestAnimationFrame(loop);travel(now||performance.now());applyCam();ren.render(scene,cam)})();
 </script></body></html>
