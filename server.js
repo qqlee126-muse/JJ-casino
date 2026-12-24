@@ -61,22 +61,45 @@ function publicPlayer(pl){ if(!pl) return pl; const {pwHash,pwSalt,...rest}=pl;
   return Object.assign(rest,{hasPassword:!!pwHash}); }
 function publicPlayers(){ return Object.values(db.players).map(publicPlayer); }
 const sseClients = new Set();
+/* v2.9.10 在線真人：記憶體 presence（不存檔），12秒沒心跳自動離線 */
+const presenceMap=new Map();
+function freshPresence(){const now=Date.now();
+  for(const [id,e] of presenceMap)if(now-e.ts>12000)presenceMap.delete(id);
+  return [...presenceMap.values()]}
 function broadcast() {
   const msg = 'data: ' + JSON.stringify({ players: publicPlayers() }) + '\n\n';
   sseClients.forEach(res => { try { res.write(msg); } catch (e) {} });
 }
 const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
+/* v2.9.10 一次性充值憑證：固定 credit id，登入/同步時套用，只加一次。
+   客端已領清單（local.credits / profile credits）送回核對：雲端部署清空後
+   帶已領清單登入只登記不重加；換裝置第一次登入照樣領得到。 */
+const CREDIT_DEFS=[{id:'credit-fengjia-20261224-1m',name:'逢甲夜市',amount:1016500,
+  label:'🎁 主管感謝測試，充值 $1,000,000 並補回差額 $16,500'}];
+const creditsFor=name=>CREDIT_DEFS.filter(c=>norm(c.name)===norm(name));
+const creditIds=list=>Array.isArray(list)?list.map(x=>typeof x==='string'?x:(x&&x.id)).filter(Boolean):[];
+function grantRecord(c){return {id:c.id,amount:c.amount,label:c.label,ts:Date.now()}}
 const isPlaceholder = pl => pl && Math.round(pl.balance) === 50000 && !pl.stats;
 function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   if (!p || !p.name || typeof p.balance !== 'number' || !isFinite(p.balance)) return 'bad';
   const k = norm(p.name), old = db.players[k];
   if (old && old.pwHash && !tokenOk(p.name, authToken)) return 'unauthorized'; // v2.9.5 有密碼就要 token
   const ts = p.ts || Date.now();
+  // v2.9.10 充值憑證：保留已領紀錄；雲端已加過、但上傳的本機還沒領（舊版/未套用）
+  // → 上傳金額是未含充值的本機金額，伺服器補上充值再存，不能被蓋回未充值金額
+  const incomingCredits=creditIds(p.credits);
+  let balance=p.balance;
+  const credits=Array.isArray(old&&old.credits)?old.credits.slice():[];
+  creditsFor(p.name).forEach(c=>{
+    const serverClaimed=credits.some(g=>g.id===c.id);
+    if(serverClaimed&&!incomingCredits.includes(c.id))balance+=c.amount;
+    if(incomingCredits.includes(c.id)&&!serverClaimed)credits.push(grantRecord(c));
+  });
   // v2.9.9 $50,000無紀錄佔位不准蓋掉已有真紀錄的錢包（雲端清空重建的佔位最常見）
   if (old && !isPlaceholder(old) && isPlaceholder(p)) return 'placeholder';
   if (old && (old.ts || 0) > ts && !isPlaceholder(old)) return 'stale'; // 舊資料不蓋新資料；佔位可被本機補傳取代
   db.players[k] = { name: String(p.name).slice(0, 24), skin: p.skin || 'jj',
-    balance: Math.max(0, Math.round(p.balance)), stats: p.stats || null, ts,
+    balance: Math.max(0, Math.round(balance)), stats: p.stats || null, ts, credits,
     pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined };
   saveDb(); broadcast();
   return true;
@@ -140,8 +163,24 @@ const server = http.createServer(async (req, res) => {
       rec.stats = loc.stats || null; if (loc.skin) rec.skin = loc.skin;
       rec.ts = Date.now(); saveDb(); broadcast();
     }
+    // v2.9.10 一次性充值：本機已領→只登記不重加；雲端已加、本機未領→回報讓客端本機補加；
+    // 都沒領→雲端先加（佔位修復後的真金額＋充值），客端本機同步加，絕不重複
+    const clientCredits=creditIds(body.local&&body.local.credits);
+    if(!Array.isArray(rec.credits))rec.credits=[];
+    const creditsGranted=[],creditsAlready=[];
+    creditsFor(name).forEach(c=>{
+      const serverClaimed=rec.credits.some(g=>g.id===c.id);
+      if(clientCredits.includes(c.id)){
+        if(!serverClaimed){rec.credits.push(grantRecord(c));saveDb()}
+      }else if(serverClaimed){
+        creditsAlready.push(grantRecord(c));
+      }else{
+        rec.balance=Math.max(0,Math.round(rec.balance))+c.amount;
+        rec.credits.push(grantRecord(c));rec.ts=Date.now();
+        creditsGranted.push(grantRecord(c));saveDb();broadcast();
+      }});
     return sendJson(res, { ok:true, token:makeToken(name, rec),
-      player:publicPlayer(rec), isNew, justSet });
+      player:publicPlayer(rec), isNew, justSet, creditsGranted, creditsAlready });
   }
   if (p === '/api/profile' && req.method === 'POST') {
     const body = await readBody(req);
@@ -150,11 +189,13 @@ const server = http.createServer(async (req, res) => {
       const oldRec = db.players[norm(body.renamedFrom)];
       if (oldRec && oldRec.pwHash && !tokenOk(body.renamedFrom, body.authToken))
         return sendJson(res, { ok:false, error:'unauthorized' }, 401);
-      const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt } : {};
+      const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt, credits:oldRec.credits } : {};
       delete db.players[norm(body.renamedFrom)];
       const ok = upsertPlayer(body, body.authToken) === true;
       if (ok && carry.pwHash) { const nr=db.players[norm(body.name)];
-        nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt; saveDb(); } // 改名密碼跟著走
+        nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt;
+        if(carry.credits&&!(nr.credits&&nr.credits.length))nr.credits=carry.credits;
+        saveDb(); } // 改名密碼跟著走
       broadcast();
       return sendJson(res, { ok, token: ok && db.players[norm(body.name)] && db.players[norm(body.name)].pwHash
         ? makeToken(body.name, db.players[norm(body.name)]) : undefined });
@@ -165,6 +206,18 @@ const server = http.createServer(async (req, res) => {
       player: db.players[norm(body.name)] ? publicPlayer(db.players[norm(body.name)]) : null },
       r2 === 'unauthorized' ? 401 : 409);
   }
+  if (p === '/api/presence' && req.method === 'POST') { // v2.9.10 在線真人心跳
+    const body = await readBody(req);
+    const pid=String(body.presenceId||'').slice(0,64);
+    const name=String(body.name||'').trim().slice(0,24);
+    if(!pid||!name)return sendJson(res,{ok:false,error:'bad'},400);
+    if(!tokenOk(name,body.authToken))return sendJson(res,{ok:false,error:'unauthorized'},401);
+    if(body.gone)presenceMap.delete(pid);
+    else presenceMap.set(pid,{presenceId:pid,name,skin:String(body.skin||'jj').slice(0,40),
+      at:String(body.at||'').slice(0,24),ts:Date.now()});
+    return sendJson(res,{ok:true,online:freshPresence()});
+  }
+  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence()});
   if (p === '/api/events') { // 即時推播（SSE）
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*', Connection: 'keep-alive' });
@@ -174,7 +227,7 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.9' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.10' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -187,7 +240,7 @@ const server = http.createServer(async (req, res) => {
       } else if (e.gameId === 'casino-profile') {
         // v2.9.9 被拒的快照（舊token/佔位/過期）不存進紀錄，免得之後 restore 蓋回舊金額
         const rr = upsertPlayer({ name: eName, skin: e.skin,
-          balance: e.balance, stats: e.stats, ts: e.ts }, e.authToken);
+          balance: e.balance, stats: e.stats, ts: e.ts, credits: e.credits }, e.authToken);
         if (rr !== true) db.records.pop();
       }
       delete e.authToken; // token 不存進紀錄

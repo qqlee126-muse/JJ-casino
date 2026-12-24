@@ -27,6 +27,23 @@ function mergeWalletDecision(local,cloud){ // local:{balance,stats,updatedAt,pen
  if((local.updatedAt||0)>(cloud.ts||0))return 'upload';
  return 'none'}
 window.__mergeWalletDecision=mergeWalletDecision;
+/* v2.9.10 一次性充值憑證（主管感謝測試）：伺服器登入/同步時發放，客端記已領 credit id。
+   本機真錢包未領→本機 +金額；換裝置新錢包→採雲端已含充值金額只記已領，不重複加。 */
+function walletCreditIds(w){return w&&Array.isArray(w.credits)?w.credits.slice():[]}
+function showCreditToast(g){setTimeout(()=>{toast('<div class="settleAmt win">+'+fmt(g.amount)+'</div>'
+ +'<div class="settleLabel">'+(g.label||'🎁 主管感謝測試，充值 '+fmt(g.amount))+'</div>'
+ +'<div class="settleBal">錢包餘額 '+fmt(wallet.balance)+'</div>',5600);coinBurst()},600)}
+function applyCreditGrants(grants,addToLocal,delayToast){ // 回傳實際套用的筆數
+ if(!Array.isArray(grants)||!grants.length)return 0;
+ if(!Array.isArray(wallet.credits))wallet.credits=[];
+ let applied=0;
+ grants.forEach(g=>{if(!g||!g.id||wallet.credits.includes(g.id))return;
+  wallet.credits.push(g.id);applied++;
+  if(addToLocal)wallet.balance+=Math.round(g.amount||0);
+  if(delayToast)setTimeout(()=>showCreditToast(g),delayToast);else showCreditToast(g);});
+ if(applied){wallet.welcomed=true;saveWallet();updateWalletHUD()}
+ return applied}
+window.__applyCreditGrants=applyCreditGrants;
 let profiles={};
 try{profiles=JSON.parse(localStorage.getItem('casinoProfilesV1')||'{}')||{}}catch(e){profiles={}}
 let curName='';let nameConfirmed=false;
@@ -88,6 +105,7 @@ function loadProfile(name){
    :{balance:50000,bet:100,buyin:5000,welcomed:false};
  }
  wallet=profiles[key];wallet.name=name;curName=name;
+ if(!Array.isArray(wallet.credits))wallet.credits=[]; // v2.9.10 已領充值清單跟著錢包
  if(![5000,20000,50000].includes(wallet.buyin))wallet.buyin=wallet.buyin>=10000?20000:5000; // v2.4.2 德州買入加大，舊選擇對應新檔
  try{localStorage.setItem('casinoLastName',name)}catch(e){}
  return wallet;
@@ -119,7 +137,7 @@ function syncProfileToHost(keepalive){try{cloudSyncNow(false)}catch(e){}
  try{
   const entry={id:'casino-profile-'+normName(curName)+'-'+(wallet.updatedAt||Date.now()),ts:wallet.updatedAt||Date.now(),
    gameId:'casino-profile',gameName:'賭城錢包',mode:'錢包',players:[curName],
-   profileName:curName,balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,skin:wallet.skin||'jj',stats:wallet.stats||null,authToken:authToken||undefined,
+   profileName:curName,balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,skin:wallet.skin||'jj',stats:wallet.stats||null,credits:walletCreditIds(wallet),authToken:authToken||undefined,
    winner:-1,result:'draw',score:'',durationSec:0,moves:0};
   fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({entry}),keepalive:!!keepalive}).catch(()=>{});
@@ -139,6 +157,7 @@ async function restoreProfileFromHost(name,force){
    if(mine.buyin)wallet.buyin=[5000,20000,50000].includes(mine.buyin)?mine.buyin:(mine.buyin>=10000?20000:5000);
    if(mine.skin)wallet.skin=mine.skin;
    if(mine.stats)wallet.stats=mine.stats;
+   if(Array.isArray(mine.credits))wallet.credits=[...new Set([...walletCreditIds(wallet),...mine.credits])];
    wallet.welcomed=true;wallet.updatedAt=mine.ts;saveWallet();wallet.updatedAt=mine.ts;updateWalletHUD();
    return true;
   }
@@ -1763,11 +1782,56 @@ async function pollPresence(){
    remotePlayers[id]=Object.assign({},e,{dx:old?old.dx:e.x,dy:old?old.dy:e.y,phase:old?old.phase:0,dist:old?old.dist||0:0});
   });
   Object.keys(remotePlayers).forEach(id=>{if(!fresh[id])delete remotePlayers[id]});
+  updateOnlinePanel();
  }catch(e){}
 }
 setInterval(()=>{sendPresence(false,false)},450);
 setInterval(pollPresence,650);
 window.addEventListener('pagehide',()=>sendPresence(true,true));
+
+/* v2.9.10 左邊在線真人名單：自己＋主機連線真人（remotePlayers）＋雲端真人（/api/presence），
+   AI 不算；同名字去重（自己優先），有人進/離即時更新。左上小面板半透明可收合，不擋搖桿。 */
+let cloudOnlinePlayers=[];
+let onlineCollapsed=false;try{onlineCollapsed=localStorage.getItem('casinoOnlineCollapsed')==='1'}catch(e){}
+function onlineHumans(){
+ const map={};
+ const add=(name,skin,at,me)=>{if(!name)return;const k=normName(name);
+  if(!map[k])map[k]={name,skin:skin||'jj',at:at||'',me:!!me}};
+ if(nameConfirmed)add(curName,curSkin().id,currentAt(),true);
+ Object.values(remotePlayers).forEach(rp=>add(rp.name,rp.skin,rp.at,false));
+ cloudOnlinePlayers.forEach(e=>{if(e.presenceId!==presenceId)add(e.name,e.skin,e.at,false)});
+ return Object.values(map).sort((a,b)=>(b.me-a.me)||a.name.localeCompare(b.name,'zh-Hant'))}
+window.__onlineHumans=onlineHumans;
+function updateOnlinePanel(){
+ const el=$('onlinePanel2');if(!el)return;
+ const list=onlineHumans();
+ const sig=(onlineCollapsed?'c':'o')+'|'+list.map(p=>p.name+':'+p.skin+':'+p.at+':'+(p.me?1:0)).join('|');
+ if(sig===updateOnlinePanel._sig)return;updateOnlinePanel._sig=sig;
+ const head='<button class="onHead" id="onlineToggle">🟢 在線真人 '+list.length+(onlineCollapsed?' ▸':' ▾')+'</button>';
+ el.innerHTML=head+(onlineCollapsed?'':list.slice(0,9).map(p=>
+  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=300" alt="">'
+  +'<span class="onName'+(p.me?' onMe':'')+'">'+escHtml(p.name)+(p.me?'（你）':'')+'</span>'
+  +(p.at?'<span class="onAt">'+escHtml(p.at)+'</span>':'')+'</div>').join('')
+  +(list.length>9?'<div class="onRow"><span class="onAt">…還有 '+(list.length-9)+' 人</span></div>':''));
+ const tg=$('onlineToggle');
+ if(tg)tg.onclick=()=>{onlineCollapsed=!onlineCollapsed;
+  try{localStorage.setItem('casinoOnlineCollapsed',onlineCollapsed?'1':'0')}catch(e){}
+  updateOnlinePanel._sig='';updateOnlinePanel()}}
+async function cloudPresenceTick(gone){
+ let base='';try{base=cloudBase()}catch(e){}
+ if(!base||!nameConfirmed)return;
+ try{
+  const r=await fetch(base+'/api/presence',{method:'POST',headers:{'Content-Type':'application/json'},
+   keepalive:!!gone,body:JSON.stringify({presenceId,name:curName,skin:curSkin().id,
+    at:currentAt(),gone:!!gone,authToken:authToken||undefined})});
+  const j=await r.json().catch(()=>null);
+  if(j&&j.ok&&Array.isArray(j.online))cloudOnlinePlayers=j.online;
+ }catch(e){}
+ updateOnlinePanel()}
+setInterval(()=>cloudPresenceTick(false),3000);
+setTimeout(()=>cloudPresenceTick(false),1200);
+setInterval(updateOnlinePanel,1500);
+window.addEventListener('pagehide',()=>cloudPresenceTick(true));
 function drawRemotePlayer(ctx,rp,time){
  const k=CHARACTERS.find(c=>c.id===rp.skin&&c.ready)||CHARACTERS[0];
  if(k.id==='jj'){
@@ -2057,7 +2121,30 @@ async function cloudSyncNow(force){
   if(!r||!r.ok||!Array.isArray(r.players))throw new Error('bad');
   cloudProfilesCache=r.players;cloudOnline=true;
   if(nameConfirmed||force){
-   const mine=r.players.find(e=>normName(e.name||'')===normName(curName))||null;
+   let mine=r.players.find(e=>normName(e.name||'')===normName(curName))||null;
+   // v2.9.10 雲端已發充值、本機還沒領：本機真錢包補加；新錢包採雲端金額只記已領
+   if(mine&&Array.isArray(mine.credits)&&mine.credits.length){
+    const unclaimed=mine.credits.filter(g=>g&&g.id&&!walletCreditIds(wallet).includes(g.id));
+    if(unclaimed.length){
+     if(hasRealWallet(wallet))applyCreditGrants(unclaimed,true);
+     else{wallet.balance=mine.balance;if(mine.skin)wallet.skin=mine.skin;
+      if(mine.stats)wallet.stats=mine.stats;wallet.welcomed=true;
+      applyCreditGrants(unclaimed,false);markWalletSynced()}}}
+   // v2.9.10 已登入 session 重新整理也要領得到：用本場密碼向伺服器核對充值（30秒節流）
+   let _pw='';try{_pw=sessionStorage.getItem('casinoPw')||''}catch(e){}
+   if(_pw&&Date.now()-(cloudSyncNow._creditCheckAt||0)>30000){
+    cloudSyncNow._creditCheckAt=Date.now();
+    const ca=await cloudAuth(curName,_pw,{balance:Math.round(wallet.balance),
+     skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed,
+     credits:walletCreditIds(wallet)});
+    if(ca&&ca.ok){
+     if(ca.token)markAuthed(curName,ca.token);
+     const grants=[...(ca.creditsGranted||[]),...(ca.creditsAlready||[])];
+     if(grants.length&&applyCreditGrants(grants,hasRealWallet(wallet))){
+      mine=ca.player||mine;
+      const e2=cloudProfilesCache.find(x=>normName(x.name||'')===normName(curName));
+      if(e2&&ca.player){e2.balance=ca.player.balance;e2.credits=ca.player.credits;e2.ts=ca.player.ts}
+      else if(ca.player)cloudProfilesCache.push(ca.player);}}}
    const decision=force&&hasRealWallet(wallet)&&(!mine||isPlaceholderWallet(mine.balance,mine.stats))
      ?'upload':mergeWalletDecision(wallet,mine);
    if(decision==='adopt'&&mine){ // 別台真的較新才帶回來
@@ -2071,19 +2158,21 @@ async function cloudSyncNow(force){
      const resp=await fetch(base+'/api/profile',{method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),
-       stats:wallet.stats||null,ts,authToken:authToken||undefined})});
+       stats:wallet.stats||null,credits:walletCreditIds(wallet),ts,authToken:authToken||undefined})});
      return {resp,ts}};
     let {resp,ts}=await upload();
     if(resp.status===401){ // v2.9.9 token失效/雲端清空重建：用本場密碼重新登入再上傳本機
      let pw='';try{pw=sessionStorage.getItem('casinoPw')||''}catch(e){}
      if(pw){const ca=await cloudAuth(curName,pw,
-       {balance:Math.round(wallet.balance),skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed});
-      if(ca&&ca.ok&&ca.token){markAuthed(curName,ca.token);({resp,ts}=await upload())}}}
+       {balance:Math.round(wallet.balance),skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed,credits:walletCreditIds(wallet)});
+      if(ca&&ca.ok&&ca.token){markAuthed(curName,ca.token);
+       applyCreditGrants([...(ca.creditsGranted||[]),...(ca.creditsAlready||[])],hasRealWallet(wallet));
+       ({resp,ts}=await upload())}}}
     if(resp.ok){wallet.updatedAt=ts;markWalletSynced();
      const e=cloudProfilesCache.find(x=>normName(x.name||'')===normName(curName));
-     if(e){e.balance=Math.round(wallet.balance);e.skin=wallet.skin||'jj';e.stats=wallet.stats||null;e.ts=ts}
+     if(e){e.balance=Math.round(wallet.balance);e.skin=wallet.skin||'jj';e.stats=wallet.stats||null;e.credits=(mine&&mine.credits)||e.credits;e.ts=ts}
      else cloudProfilesCache.push({name:curName,skin:wallet.skin||'jj',
-       balance:Math.round(wallet.balance),stats:wallet.stats||null,ts});
+       balance:Math.round(wallet.balance),stats:wallet.stats||null,credits:(mine&&mine.credits)||[],ts});
     } // 上傳失敗：pendingSync 保留，下個5秒週期自動重試，不被排行榜蓋掉
    }
   }
@@ -2293,7 +2382,7 @@ function renameSelf(raw){
  try{const base=cloudBase();
   if(base)fetch(base+'/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,renamedFrom:oldName,skin:wallet.skin||'jj',
-    balance:Math.round(wallet.balance),stats:wallet.stats||null,ts:wallet.updatedAt,authToken:authToken||undefined})})
+    balance:Math.round(wallet.balance),stats:wallet.stats||null,credits:walletCreditIds(wallet),ts:wallet.updatedAt,authToken:authToken||undefined})})
    .then(r=>r.json()).then(j=>{if(j&&j.token)markAuthed(name,j.token);cloudSyncNow(false)}).catch(()=>{})}catch(e){}
  saveWallet();updateWalletHUD(); // 新名字快照同步主機＋雲端
  toast('<div class="settleLabel">✏️ 改名成功：'+escHtml(name)+'</div>'
@@ -2941,7 +3030,8 @@ function nameEntry(mode){
   const _localProf=profiles[normName(name)];
   const ca=await cloudAuth(name,pw,_localProf&&hasRealWallet(_localProf)
    ?{balance:Math.round(_localProf.balance),skin:_localProf.skin||'jj',
-     stats:_localProf.stats||null,welcomed:!!_localProf.welcomed}:null);
+     stats:_localProf.stats||null,welcomed:!!_localProf.welcomed,
+     credits:walletCreditIds(_localProf)}:null);
   if(ca&&!ca.ok){fail(ca.error);return}
   if(!ca){const lc=await localPwCheck(name,pw);
    if(!lc.ok){fail(lc.error);return}}
@@ -2949,6 +3039,7 @@ function nameEntry(mode){
   // 主機第一次輸入名字：舊的未命名錢包金額帶到這個名字，不遺失、不重發
   const snap={balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,welcomed:wallet.welcomed};
   const existed=!!profiles[normName(name)];
+  const _localReal=existed&&hasRealWallet(_localProf); // 採雲端金額前先記本機是否真錢包
   switchProfile(name);
   if(mode==='host-first'&&!existed){Object.assign(wallet,snap);saveWallet();updateWalletHUD()}
   nameConfirmed=true;
@@ -2959,12 +3050,21 @@ function nameEntry(mode){
   // v2.9.9 雲端剛重建/佔位50000而本機有真錢包：標待同步補傳，絕不採雲端金額
   if(existed&&hasRealWallet(wallet)&&ca&&ca.player
      &&isPlaceholderWallet(ca.player.balance,ca.player.stats))wallet.pendingSync=true;
+  const _creditGrants=ca?[...(ca.creditsGranted||[]),...(ca.creditsAlready||[])]:[];
   if(ca&&ca.player&&typeof ca.player.balance==='number'
      &&(ca.player.ts||0)>(wallet.updatedAt||0)&&!existed&&!ca.isNew
      &&!isPlaceholderWallet(ca.player.balance,ca.player.stats)){
    wallet.balance=ca.player.balance; // 換裝置登入：雲端金額帶回來
    if(ca.player.skin)wallet.skin=ca.player.skin;
    if(ca.player.stats)wallet.stats=ca.player.stats;}
+  else if(_creditGrants.length&&ca&&ca.player&&!hasRealWallet(wallet)
+     &&!isPlaceholderWallet(ca.player.balance,ca.player.stats)){
+   wallet.balance=ca.player.balance; // 本機是新錢包：採雲端已含充值金額，不再加一次
+   if(ca.player.skin)wallet.skin=ca.player.skin;
+   if(ca.player.stats)wallet.stats=ca.player.stats;}
+  // v2.9.10 充值入帳：本機真錢包補加；新錢包上面已採雲端金額只記已領。提示排在歡迎訊息後
+  if(_creditGrants.length)
+   applyCreditGrants(_creditGrants,_localReal,4900);
   const pn=$('playerName');if(pn)pn.value=name;
   ov.classList.add('hidden');
   const restored=await restoreProfileFromHost(name,mode==='guest');

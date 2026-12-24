@@ -681,6 +681,23 @@ opacity:0;pointer-events:none;transition:all .28s cubic-bezier(.2,1.6,.4,1);box-
 #casinoName{position:absolute;left:10px;top:92px;max-width:150px;white-space:nowrap;overflow:hidden;background:rgba(20,10,4,.8);border:1px solid #c99a5b;border-radius:999px;
 padding:5px 13px;font-weight:900;color:#ffe9b8;z-index:2}
 #casinoZoom{position:absolute;right:14px;bottom:22px;z-index:3;display:flex;gap:6px}
+/* v2.9.10 左邊在線真人：左上小面板，半透明、不擋搖桿（左下）與主要按鈕，可收合 */
+#onlinePanel2{position:absolute;left:8px;top:100px;z-index:3;width:124px;max-height:calc(100dvh - 250px);
+ background:rgba(16,20,44,.72);border:1.5px solid rgba(255,215,106,.65);border-radius:14px;
+ padding:6px 7px;color:#ffe9b8;pointer-events:auto;overflow-y:auto;touch-action:pan-y;box-sizing:border-box}
+#onlinePanel2 .onHead{pointer-events:auto;width:100%;background:none;border:none;color:#ffe27a;
+ font-size:13px;font-weight:900;text-align:left;padding:2px 2px 5px;cursor:pointer;white-space:nowrap}
+#onlinePanel2 .onRow{display:flex;align-items:center;gap:6px;padding:2.5px 1px;font-size:13px;font-weight:800;white-space:nowrap}
+#onlinePanel2 .onRow img{width:24px;height:24px;object-fit:contain;image-rendering:pixelated;flex:none}
+#onlinePanel2 .onDot{width:8px;height:8px;border-radius:50%;background:#37e08a;flex:none;box-shadow:0 0 6px #37e08a}
+#onlinePanel2 .onName{overflow:hidden;text-overflow:ellipsis}
+#onlinePanel2 .onAt{color:#cbb27f;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+#onlinePanel2 .onMe{color:#7dffb0}
+@media(max-width:640px){#onlinePanel2{top:100px;width:112px;max-height:calc(100dvh - 240px)}
+ /* v2.9.10 HUD上方不重疊：右上按鈕限寬換行，不壓錢包/名字/左邊在線面板 */
+ #casinoTop{left:auto!important;max-width:54vw}
+ #casinoTop .btn{font-size:13px!important;padding:6px 8px!important;min-height:40px!important}
+ #walletHud{max-width:38vw!important}}
 #casinoZoom .btn{min-height:52px;min-width:56px;font-size:17px;font-weight:900;background:rgba(24,12,4,.85);border:2px solid rgba(255,215,106,.65)}
 #casinoJoy{position:absolute;left:22px;bottom:30px;width:132px;height:132px;border-radius:50%;z-index:3;
 background:rgba(255,255,255,.10);border:2px solid rgba(255,215,106,.65);touch-action:none}
@@ -1362,7 +1379,7 @@ background:linear-gradient(180deg,#e8c98a,#9a6b2f);border:2px solid #5f3d12;box-
 .jukeInputRow input{flex:1;min-width:0;min-height:54px;border-radius:13px;border:2px solid rgba(255,90,168,.55);
  background:rgba(0,0,0,.35);color:#fff;font-size:16px;padding:0 12px;box-sizing:border-box}
 .jukeInputRow .btn{min-height:54px;font-size:17px;border-radius:13px;white-space:nowrap}
-#jukeMini{position:fixed;left:10px;top:118px;z-index:94;display:none;align-items:center;gap:7px;max-width:min(72vw,430px);
+#jukeMini{position:fixed;left:128px;top:118px;z-index:94;display:none;align-items:center;gap:7px;max-width:min(72vw,430px);
  background:rgba(28,7,22,.94);border:2px solid #ff5aa8;border-radius:999px;padding:6px 8px 6px 14px;color:#ffe9f4;
  box-shadow:0 6px 18px rgba(0,0,0,.55);font-weight:900}
 #jukeMini.on{display:flex;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
@@ -1873,6 +1890,7 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  <canvas id="casinoCanvas"></canvas>
  <div id="casinoAvatar"><img src="sprites/jj.webp?v=245" alt="" style="width:88%;height:96%;object-fit:contain;image-rendering:pixelated"></div>
  <div id="casinoName">👤 玩家1</div>
+ <div id="onlinePanel2"></div>
  <div id="casinoTop">
   <button class="btn" id="casinoNameBtn">👤 換名字</button>
   <button class="btn" id="casinoBoardBtn">🏆 排行榜</button>
@@ -2052,12 +2070,12 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.9</div>
-<script src="qrcode.min.js?v=299"></script>
-<script src="games.js?v=299"></script>
-<script src="app.js?v=299"></script>
-<script src="mahjong.js?v=299"></script>
-<script src="poker.js?v=299"></script>
-<script src="hls.min.js?v=299"></script>
-<script src="casino.js?v=299"></script>
+<div id="version">v2.9.10</div>
+<script src="qrcode.min.js?v=300"></script>
+<script src="games.js?v=300"></script>
+<script src="app.js?v=300"></script>
+<script src="mahjong.js?v=300"></script>
+<script src="poker.js?v=300"></script>
+<script src="hls.min.js?v=300"></script>
+<script src="casino.js?v=300"></script>
 </body></html>
