@@ -723,14 +723,14 @@ inscription('逢甲大學',8.326,8,72.77,1.36,9.1,true)
 function goldInscription(text,x,z,y,w,h,turn,depth=.22){
  const scale=100,cv=document.createElement('canvas');cv.width=Math.round(w*scale);cv.height=Math.round(h*scale)
  const k=cv.getContext('2d');let fs=h*scale*.82;k.textAlign='center';k.textBaseline='middle'
- const setFont=()=>k.font=`bold ${fs}px DFKai-SB,"Noto Serif TC",serif`;setFont()
+ const setFont=()=>k.font=`bold ${fs}px "標楷體","DFKai-SB","BiauKai","KaiTi","Noto Serif TC",serif`;setFont()
  const tw=k.measureText(text).width;if(tw>cv.width*.96){fs*=cv.width*.96/tw;setFont()}
  k.fillStyle='#fff';k.fillText(text,cv.width/2,cv.height/2+fs*.03)
  const img=k.getImageData(0,0,cv.width,cv.height).data,step=5,pts=[]
  for(let py=step/2;py<cv.height;py+=step)for(let px=step/2;px<cv.width;px+=step)
   if(img[(Math.floor(py)*cv.width+Math.floor(px))*4+3]>110)pts.push([px/cv.width-.5,.5-py/cv.height])
  const cell=step/scale,geo=new T.BoxGeometry(cell*1.04,cell*1.04,depth)
- const gold=new T.MeshStandardMaterial({color:0xd8b34a,metalness:.88,roughness:.27,emissive:0x2a1c00})
+ const gold=new T.MeshStandardMaterial({color:0xffe066,metalness:.55,roughness:.16,emissive:0x8a6200,emissiveIntensity:.65})
  const o=new T.InstancedMesh(geo,gold,pts.length),m=new T.Matrix4(),q=new T.Quaternion().setFromEuler(new T.Euler(0,turn,0)),one=new T.Vector3(1,1,1)
  pts.forEach(([u,v],i)=>{
   const local=new T.Vector3(u*w,v*h,depth/2).applyQuaternion(q)
