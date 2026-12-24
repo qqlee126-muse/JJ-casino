@@ -69,10 +69,12 @@ function freshPresence(){const now=Date.now();
 /* v2.9.11 賭場廣播：只有 J爸（名字+token 伺服器驗證）能發；最近一則存 db，
    SSE 即時推播＋心跳回傳，離線後來的人 10 分鐘內看得到最近一則 */
 const BROADCAST_TTL=10*60*1000;
-function latestBroadcast(){const b=db.broadcast;
-  if(b&&b.text&&Date.now()-(b.ts||0)<=BROADCAST_TTL)return b;
-  const r=db.randomBroadcast; // 隨機宣導只給剛進來的人看新鮮的，不蓋手動/贏錢廣播
-  return r&&r.text&&Date.now()-(r.ts||0)<=3*60*1000?r:null}
+function latestBroadcast(){const now=Date.now();
+  const cands=[db.broadcast,db.newsBroadcast].filter(b=>b&&b.text&&now-(b.ts||0)<=BROADCAST_TTL)
+    .sort((a,b)=>(b.ts||0)-(a.ts||0));
+  if(cands.length)return cands[0];
+  const r=db.randomBroadcast; // 隨機宣導只給剛進來的人看新鮮的，不蓋手動/贏錢/新聞廣播
+  return r&&r.text&&now-(r.ts||0)<=3*60*1000?r:null}
 /* v2.9.14 隨機真實賭場廣播：伺服器統一每5分鐘一則，宣導＋好笑碎唸混合，
    短時間不重複；有人在線才播。台詞全原創。 */
 const RANDOM_BC_LINES=[
@@ -164,11 +166,76 @@ setInterval(()=>{ // 有人在線、開關開、時間到才播；沒人就順�
   randomBroadcastNow();
   nextRandomBcAt=Date.now()+5*60*1000; // 定案5分鐘喊一次
 },20000);
+/* v2.9.15 重大新聞插播：每30分鐘抓一次公開 RSS（中央社/公視，實測可抓），
+   有新標題才插播一則（LED閃框、連播三次，客端處理），同一則不重複。
+   照標題播＋來源，不編造、不評論；抓不到就跳過。 */
+const NEWS_SOURCES=[
+ {name:'中央社',url:'https://feeds.feedburner.com/rsscna/politics'},
+ {name:'公視',url:'https://news.pts.org.tw/xml/newsfeed.xml'}];
+const NEWS_INTERVAL_MS=Number(process.env.NEWS_INTERVAL_MS)||30*60*1000; // 定案30分鐘一次
+let nextNewsAt=Date.now()+(Number(process.env.NEWS_FIRST_MS)||20000),newsFetching=false;
+function decodeXml(t){return String(t||'').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1')
+  .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')
+  .replace(/&#39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/<[^>]+>/g,'').trim()}
+function parseRss(xml,source){
+  const items=[];
+  const blocks=String(xml).match(/<(?:item|entry)[\s>][\s\S]*?<\/(?:item|entry)>/g)||[];
+  for(const b of blocks){
+    const pick=tag=>{const m=b.match(new RegExp('<'+tag+'[^>]*>([\\s\\S]*?)</'+tag+'>'));return m?decodeXml(m[1]):''};
+    const title=pick('title');
+    const id=pick('guid')||pick('id')||pick('link')||title;
+    const dateStr=pick('pubDate')||pick('updated')||pick('published');
+    const ts=dateStr?Date.parse(dateStr):NaN;
+    if(title&&id)items.push({id:source+':'+id,title:title.slice(0,120),source,
+      ts:isFinite(ts)?ts:Date.now()});
+    if(items.length>=10)break;
+  }
+  return items;
+}
+async function fetchNewsItems(){
+  const all=[];
+  for(const src of NEWS_SOURCES){
+    try{
+      const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),8000);
+      const r=await fetch(src.url,{signal:ctl.signal,headers:{'User-Agent':'Mozilla/5.0 JJ-Casino-News'}});
+      clearTimeout(timer);
+      if(!r.ok)continue;
+      all.push(...parseRss(await r.text(),src.name));
+    }catch(e){console.log('news fetch fail',src.name,e.message)}
+  }
+  return all.sort((a,b)=>b.ts-a.ts);
+}
+async function newsTick(){
+  if(newsFetching||Date.now()<nextNewsAt)return;
+  if(!autoBcSettings().newsOn){nextNewsAt=Date.now()+60000;return}
+  if(!freshPresence().length){nextNewsAt=Date.now()+60000;return} // 沒人就順延，不浪費插播
+  newsFetching=true;
+  try{
+    const items=await fetchNewsItems();
+    nextNewsAt=Date.now()+NEWS_INTERVAL_MS;
+    if(!items.length)return; // 抓不到跳過，不播假新聞
+    db.newsCache={items:items.slice(0,10),fetchedAt:Date.now()};
+    const seen=new Set(Array.isArray(db.newsSeenIds)?db.newsSeenIds:[]);
+    const fresh=items.filter(it=>!seen.has(it.id)&&Date.now()-it.ts<12*3600*1000);
+    items.forEach(it=>seen.add(it.id)); // 本批都登記，下次只播真正新的
+    db.newsSeenIds=[...seen].slice(-200);
+    if(fresh.length){
+      const it=fresh[0]; // 一次只插播最新一則
+      const text=('📰 重大新聞：'+it.title+'（'+it.source+'）').slice(0,160);
+      db.newsBroadcast={id:'news-'+crypto.createHash('sha256').update(it.id).digest('hex').slice(0,16),
+        from:'新聞',text,ts:Date.now(),kind:'news',source:it.source,title:it.title};
+      sseSend({announcement:db.newsBroadcast,autoBroadcast:autoBcSettings(),promo:currentPromo()});
+      console.log('news broadcast:',text);
+    }
+    saveDb();
+  }finally{newsFetching=false}
+}
+setInterval(()=>{newsTick().catch(()=>{})},20000);
 function sseSend(obj){const msg='data: '+JSON.stringify(obj)+'\n\n';
   sseClients.forEach(res=>{try{res.write(msg)}catch(e){}})}
 function autoBcSettings(){const a=db.autoBroadcast;
   return {on:!a||a.on!==false,threshold:a&&[2000,5000,10000,15000].includes(a.threshold)?a.threshold:5000,
-    randomOn:!a||a.randomOn!==false}}
+    randomOn:!a||a.randomOn!==false,newsOn:!a||a.newsOn!==false}}
 function broadcast() { sseSend({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings(), promo: currentPromo() }); }
 const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
 /* v2.9.10 一次性充值憑證：固定 credit id，登入/同步時套用，只加一次。
@@ -329,7 +396,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
     db.autoBroadcast = { on: body.on !== false,
       threshold: [2000,5000,10000,15000].includes(body.threshold) ? body.threshold : 5000,
-      randomOn: body.randomOn===undefined ? autoBcSettings().randomOn : body.randomOn!==false };
+      randomOn: body.randomOn===undefined ? autoBcSettings().randomOn : body.randomOn!==false,
+      newsOn: body.newsOn===undefined ? autoBcSettings().newsOn : body.newsOn!==false };
     saveDb(); sseSend({ autoBroadcast: autoBcSettings() });
     return sendJson(res, { ok:true, autoBroadcast: autoBcSettings() });
   }
@@ -386,7 +454,10 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.14' });
+  if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
+    items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
+    announcement:db.newsBroadcast||null });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.15' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -398,15 +469,16 @@ const server = http.createServer(async (req, res) => {
       const a = e.autoBroadcast || {};
       db.autoBroadcast = { on: a.on !== false,
         threshold: [2000,5000,10000,15000].includes(a.threshold) ? a.threshold : 5000,
-        randomOn: a.randomOn===undefined ? autoBcSettings().randomOn : a.randomOn!==false };
+        randomOn: a.randomOn===undefined ? autoBcSettings().randomOn : a.randomOn!==false,
+        newsOn: a.newsOn===undefined ? autoBcSettings().newsOn : a.newsOn!==false };
       saveDb(); sseSend({ autoBroadcast: autoBcSettings() });
       return sendJson(res, { ok:true, autoBroadcast: autoBcSettings() });
     }
     if (e && e.gameId === 'casino-broadcast') { // 本機主機通道：手動驗J爸，自動驗登入+門檻+去重
       const text = String(e.text || '').trim().slice(0, 100);
       if (!text) return sendJson(res, { ok:false, error:'empty' }, 400);
-      if (e.kind === 'random') // 雲端隨機廣播由伺服器產生，客端紀錄通道不接受冒充
-        return sendJson(res, { ok:true, ignored:'random-server-only', autoBroadcast:autoBcSettings() });
+      if (e.kind === 'random' || e.kind === 'news') // 隨機/新聞廣播由伺服器產生，客端不接受冒充
+        return sendJson(res, { ok:true, ignored:'server-only', autoBroadcast:autoBcSettings() });
       const kind = e.kind === 'auto-real' || e.kind === 'auto-ai' ? e.kind : 'manual';
       const id = String(e.broadcastId || ('bc-'+Date.now().toString(36))).slice(0,120);
       if (kind === 'manual') {
