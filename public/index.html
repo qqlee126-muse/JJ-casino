@@ -1494,6 +1494,19 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 .bcTitle{font-size:19px;font-weight:900;color:#ffe27a;margin-bottom:4px}
 .bcBox input{font-size:20px!important;min-height:64px!important}
 .bcMsg{min-height:26px;font-weight:900;color:#7dffb0}
+
+/* ===== v2.9.20 手機HUD修復：右上按鈕不壓錢包、搖桿不被提示框蓋 ===== */
+@media(max-width:640px){
+ #casinoTop{top:104px!important;right:6px!important;left:auto!important;max-width:58vw!important;flex-wrap:wrap;justify-content:flex-end}
+ #casinoTop .btn{font-size:12.5px!important;padding:5px 7px!important;min-height:38px!important}
+ #walletHud{max-width:52vw!important;font-size:16px!important}
+ #onlinePanel2{top:196px!important;width:158px!important;max-height:calc(100dvh - 430px)!important}
+ #casinoPrompt{width:min(60vw,440px)!important;right:8px!important;bottom:12px!important}
+ #casinoJoy{width:96px!important;height:96px!important;left:10px!important;bottom:14px!important}
+ #casinoKnob{width:44px!important;height:44px!important;margin:-22px 0 0 -22px!important}
+ #casinoZoom{top:196px!important;bottom:auto!important;right:8px!important}
+ #casinoZoom .btn{min-height:42px!important;min-width:46px!important;font-size:15px!important}
+}
 </style>
 <style>
 #mpJoinBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:90;display:none;
@@ -2150,12 +2163,12 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.19</div>
-<script src="qrcode.min.js?v=308"></script>
-<script src="games.js?v=308"></script>
-<script src="app.js?v=308"></script>
-<script src="mahjong.js?v=308"></script>
-<script src="poker.js?v=308"></script>
-<script src="hls.min.js?v=308"></script>
-<script src="casino.js?v=308"></script>
+<div id="version">v2.9.20</div>
+<script src="qrcode.min.js?v=310"></script>
+<script src="games.js?v=310"></script>
+<script src="app.js?v=310"></script>
+<script src="mahjong.js?v=310"></script>
+<script src="poker.js?v=310"></script>
+<script src="hls.min.js?v=310"></script>
+<script src="casino.js?v=310"></script>
 </body></html>

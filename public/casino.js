@@ -445,7 +445,7 @@ let viewZoom=1,panOff={x:0,y:0};
 try{viewZoom=Math.max(0.5,Math.min(2.4,parseFloat(localStorage.getItem('casinoZoomV1'))||1))}catch(e){}
 function baseScale(vw){return Math.max(0.36,Math.min(vw>700?0.62:0.72,vw/920))}
 function effScale(vw){return baseScale(vw)*viewZoom}
-function setZoom(z){viewZoom=Math.max(0.5,Math.min(2.4,z));
+function setZoom(z){if(!isFinite(z))z=1;viewZoom=Math.max(0.5,Math.min(2.4,z));
  try{localStorage.setItem('casinoZoomV1',String(viewZoom))}catch(e){}
  const b=$('casinoZoomVal');if(b)b.textContent=Math.round(viewZoom*100)+'%'}
 window.__casinoZoom=function(){return viewZoom};
@@ -1937,8 +1937,8 @@ function drawScene(ctx,vw,vh,time){
   const rmx=(rp.x-rp.dx)*0.22,rmy=(rp.y-rp.dy)*0.22;rp.dx+=rmx;rp.dy+=rmy;rp.dist=(rp.dist||0)+Math.hypot(rmx,rmy);rp.phase+=0.16; // 平滑插值＋走路距離
   ents.push({y:rp.dy,fn:()=>drawRemotePlayer(ctx,rp,time)});});
  ents.push({y:player.y,fn:()=>drawPlayer(ctx)});
- ents.sort((a,b)=>a.y-b.y).forEach(e=>e.fn());
- drawOfficeRoof(ctx,time);drawStockRoof(ctx,time); // 天花板：人在外面蓋住，進去變透明
+ ents.sort((a,b)=>a.y-b.y).forEach(e=>{try{e.fn()}catch(err){}}); // v2.9.20 單一物件畫壞不拖垮全場
+ try{drawOfficeRoof(ctx,time)}catch(err){} try{drawStockRoof(ctx,time)}catch(err){} // 天花板：人在外面蓋住，進去變透明
  ctx.restore();
  // 暗角
  const vg=ctx.createRadialGradient(vw/2,vh/2,vh*0.42,vw/2,vh/2,vh*0.85);
@@ -2033,11 +2033,16 @@ function step(dt,time){
  const vw=cv.width/(window.devicePixelRatio||1),vh=cv.height/(window.devicePixelRatio||1);
  const scale=effScale(vw);
  const viewW=vw/scale,viewH=vh/scale;
+ // v2.9.20 相機/玩家/平移防呆：任一變 NaN 就回正，場景永遠看得到
+ if(!isFinite(player.x)||!isFinite(player.y)){player.x=1050;player.y=2780;player.vx=0;player.vy=0;player.dest=null;player.path=null}
+ if(!isFinite(panOff.x)||!isFinite(panOff.y))panOff={x:0,y:0};
+ if(!isFinite(cam.x)||!isFinite(cam.y)){cam.x=player.x-viewW/2;cam.y=player.y-viewH/2}
  cam.x+=((player.x+player.vx*0.16-viewW/2+panOff.x)-cam.x)*Math.min(1,dt*8);
  cam.y+=((player.y+player.vy*0.16-viewH/2+panOff.y)-cam.y)*Math.min(1,dt*8);
- cam.x=Math.max(0,Math.min(W-viewW,cam.x));
- cam.y=Math.max(0,Math.min(H-viewH,cam.y));
- if(viewW>=W)cam.x=(W-viewW)/2;
+ cam.x=viewW>=W?(W-viewW)/2:Math.max(0,Math.min(W-viewW,cam.x));
+ cam.y=viewH>=H?(H-viewH)/2:Math.max(0,Math.min(H-viewH,cam.y));
+ if(!isFinite(cam.x))cam.x=Math.max(0,Math.min(W-viewW,player.x-viewW/2));
+ if(!isFinite(cam.y))cam.y=Math.max(0,Math.min(H-viewH,player.y-viewH/2));
  // 最近的桌
  let best=null,bd=1e9;
  ALL.forEach(t=>{if((t.kind==='cctv'||t.kind==='manager')&&!inOffice(player.x,player.y))return;
@@ -2086,6 +2091,10 @@ function drawCrispOverlay(ctx,vw,vh,time,scale){
 }
 function loop(ts){
  if(!running)return;
+ try{loopFrame(ts)}catch(err){/* v2.9.20 一幀畫壞不停止迴圈，下一幀繼續 */ }
+ if(running)requestAnimationFrame(loop);
+}
+function loopFrame(ts){
  const dt=Math.min(0.05,(ts-lastT)/1000||0.016);lastT=ts;
  const cv=$('casinoCanvas'),ctx=cv.getContext('2d');
  const dpr=Math.min(2,window.devicePixelRatio||1);
@@ -2105,7 +2114,6 @@ function loop(ts){
  ctx.drawImage(pixCanvas,0,0,cv.width,cv.height);
  ctx.setTransform(dpr,0,0,dpr,0,0);
  drawCrispOverlay(ctx,vw,vh,ts/1000,scale);
- requestAnimationFrame(loop);
 }
 function showCasino(atTableId){
  ['lobby','gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','recordsScreen','slotScreen','mariScreen','arenaScreen']
@@ -2114,6 +2122,7 @@ function showCasino(atTableId){
  if(atTableId){const t=ALL.find(x=>x.id===atTableId);
   if(t){player.x=t.x;player.y=Math.min(H-70,t.y+t.h/2+130);player.dest=null;
    if(collide(player.x,player.y))player.y=t.y-120;}}
+ panOff={x:0,y:0};if(!isFinite(viewZoom))viewZoom=1;cam.x=player.x-600;cam.y=player.y-700; // v2.9.20 進賭城相機回正到玩家
  updateWalletHUD();renderPrompt();checkWeeklyPrizeNotice();
  if(!running){running=true;lastT=performance.now();requestAnimationFrame(loop)}
  if(!wallet.welcomed){wallet.welcomed=true;saveWallet();
