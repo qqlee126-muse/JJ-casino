@@ -66,12 +66,15 @@ function broadcast() {
   sseClients.forEach(res => { try { res.write(msg); } catch (e) {} });
 }
 const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
-function upsertPlayer(p, authToken) {
-  if (!p || !p.name || typeof p.balance !== 'number' || !isFinite(p.balance)) return false;
+const isPlaceholder = pl => pl && Math.round(pl.balance) === 50000 && !pl.stats;
+function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
+  if (!p || !p.name || typeof p.balance !== 'number' || !isFinite(p.balance)) return 'bad';
   const k = norm(p.name), old = db.players[k];
-  if (old && old.pwHash && !tokenOk(p.name, authToken)) return false; // v2.9.5 有密碼就要 token
+  if (old && old.pwHash && !tokenOk(p.name, authToken)) return 'unauthorized'; // v2.9.5 有密碼就要 token
   const ts = p.ts || Date.now();
-  if (old && (old.ts || 0) > ts) return false; // 舊資料不蓋新資料
+  // v2.9.9 $50,000無紀錄佔位不准蓋掉已有真紀錄的錢包（雲端清空重建的佔位最常見）
+  if (old && !isPlaceholder(old) && isPlaceholder(p)) return 'placeholder';
+  if (old && (old.ts || 0) > ts && !isPlaceholder(old)) return 'stale'; // 舊資料不蓋新資料；佔位可被本機補傳取代
   db.players[k] = { name: String(p.name).slice(0, 24), skin: p.skin || 'jj',
     balance: Math.max(0, Math.round(p.balance)), stats: p.stats || null, ts,
     pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined };
@@ -115,9 +118,15 @@ const server = http.createServer(async (req, res) => {
     if (!name) return sendJson(res, { ok:false, error:'no-name' }, 400);
     if (pw.length < 4) return sendJson(res, { ok:false, error:'password-too-short' }, 400);
     const k = norm(name); let rec = db.players[k]; let isNew = false, justSet = false;
-    if (!rec) { // 新玩家：建帳號＋設密碼，起始 50000
+    // v2.9.9 本機真錢包快照：雲端被部署清空時用本機金額/外觀/紀錄重建，不先建50000佔位
+    const loc = body.local && typeof body.local.balance === 'number' && isFinite(body.local.balance)
+      && (body.local.stats || Math.round(body.local.balance) !== 50000 || body.local.welcomed)
+      ? body.local : null;
+    if (!rec) { // 新玩家：建帳號＋設密碼；有本機快照就照本機，否則起始 50000
       const h = hashPw(pw);
-      rec = db.players[k] = { name, skin:'jj', balance:50000, stats:null,
+      rec = db.players[k] = { name, skin:(loc && loc.skin) || 'jj',
+        balance: loc ? Math.max(0, Math.round(loc.balance)) : 50000,
+        stats: loc ? (loc.stats || null) : null,
         ts:Date.now(), pwHash:h.hash, pwSalt:h.salt };
       isNew = true; saveDb(); broadcast();
     } else if (!rec.pwHash) { // 舊玩家還沒密碼：這次登入設定
@@ -125,6 +134,11 @@ const server = http.createServer(async (req, res) => {
       justSet = true; saveDb();
     } else if (!verifyPw(pw, rec)) {
       return sendJson(res, { ok:false, error:'wrong-password' }, 401);
+    }
+    if (loc && isPlaceholder(rec)) { // 佔位帳號已先建好：密碼驗過後用本機真錢包修復
+      rec.balance = Math.max(0, Math.round(loc.balance));
+      rec.stats = loc.stats || null; if (loc.skin) rec.skin = loc.skin;
+      rec.ts = Date.now(); saveDb(); broadcast();
     }
     return sendJson(res, { ok:true, token:makeToken(name, rec),
       player:publicPlayer(rec), isNew, justSet });
@@ -138,15 +152,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { ok:false, error:'unauthorized' }, 401);
       const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt } : {};
       delete db.players[norm(body.renamedFrom)];
-      const ok = upsertPlayer(body, body.authToken);
+      const ok = upsertPlayer(body, body.authToken) === true;
       if (ok && carry.pwHash) { const nr=db.players[norm(body.name)];
         nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt; saveDb(); } // 改名密碼跟著走
       broadcast();
       return sendJson(res, { ok, token: ok && db.players[norm(body.name)] && db.players[norm(body.name)].pwHash
         ? makeToken(body.name, db.players[norm(body.name)]) : undefined });
     }
-    const ok2 = upsertPlayer(body, body.authToken);
-    return sendJson(res, { ok: ok2 }, ok2 ? 200 : 401);
+    const r2 = upsertPlayer(body, body.authToken);
+    if (r2 === true) return sendJson(res, { ok: true });
+    return sendJson(res, { ok: false, error: r2,
+      player: db.players[norm(body.name)] ? publicPlayer(db.players[norm(body.name)]) : null },
+      r2 === 'unauthorized' ? 401 : 409);
   }
   if (p === '/api/events') { // 即時推播（SSE）
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
@@ -157,7 +174,7 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.5' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.9' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -167,9 +184,12 @@ const server = http.createServer(async (req, res) => {
       const eName = e.profileName || (e.players || [])[0];
       if (e.gameId === 'casino-profile' && e.deleted) { // v2.9.4 改名墓碑（有密碼要 token）
         if (tokenOk(eName, e.authToken)) { delete db.players[norm(eName)]; broadcast(); }
-      } else if (e.gameId === 'casino-profile')
-        upsertPlayer({ name: eName, skin: e.skin,
+      } else if (e.gameId === 'casino-profile') {
+        // v2.9.9 被拒的快照（舊token/佔位/過期）不存進紀錄，免得之後 restore 蓋回舊金額
+        const rr = upsertPlayer({ name: eName, skin: e.skin,
           balance: e.balance, stats: e.stats, ts: e.ts }, e.authToken);
+        if (rr !== true) db.records.pop();
+      }
       delete e.authToken; // token 不存進紀錄
       saveDb();
     }

@@ -15,6 +15,18 @@ window.__payoutRates=()=>Object.assign({},payoutRates);
 
 /* ---------- 錢包（每人進賭城 50000，依名字存檔：離開存下來、再進來恢復） ---------- */
 function normName(n){return String(n||'').trim().toLowerCase()||'玩家1'}
+/* v2.9.9 錢包合併原則：本機有紀錄/待同步的錢包，永遠不能被雲端缺資料、
+   $50,000 新帳號佔位、或舊 timestamp 覆蓋；雲端真的較新（別台玩過）才帶回來。 */
+function isPlaceholderWallet(balance,stats){return Math.round(balance)===50000&&!stats}
+function hasRealWallet(w){return !!w&&typeof w.balance==='number'&&(!isPlaceholderWallet(w.balance,w.stats)||!!w.welcomed)}
+function mergeWalletDecision(local,cloud){ // local:{balance,stats,updatedAt,pendingSync,welcomed} cloud:{balance,stats,ts}|null
+ if(!cloud)return 'upload'; // 雲端缺玩家（部署清空）→ 補傳本機
+ if(local&&local.pendingSync)return 'upload'; // 未同步的本機結算不能被排行榜刷新蓋掉
+ if(isPlaceholderWallet(cloud.balance,cloud.stats)&&hasRealWallet(local))return 'upload'; // 佔位50000不蓋真錢包
+ if((cloud.ts||0)>(local.updatedAt||0))return 'adopt'; // 別台真的較新
+ if((local.updatedAt||0)>(cloud.ts||0))return 'upload';
+ return 'none'}
+window.__mergeWalletDecision=mergeWalletDecision;
 let profiles={};
 try{profiles=JSON.parse(localStorage.getItem('casinoProfilesV1')||'{}')||{}}catch(e){profiles={}}
 let curName='';let nameConfirmed=false;
@@ -51,12 +63,13 @@ async function localPwSet(name,pw){const prof=profiles[normName(name)];if(!prof)
  prof.pwSalt=Math.random().toString(36).slice(2,10);
  prof.pwHash=await sha256Hex(prof.pwSalt+':'+pw);
  try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){}}
-async function cloudAuth(name,pw){ // 回傳 null=沒雲端/連不上（改本機驗）；{ok:false,error} 擋下
+async function cloudAuth(name,pw,localSnap){ // 回傳 null=沒雲端/連不上（改本機驗）；{ok:false,error} 擋下
  let base='';try{base=cloudBase()}catch(e){}
  if(!base)return null;
  try{const r=await fetch(base+'/api/auth',{method:'POST',
    headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({name,password:pw})});
+   // v2.9.9 雲端被清空時帶本機錢包去重建，不能先建50000佔位再蓋回本機
+   body:JSON.stringify({name,password:pw,local:localSnap||undefined})});
   const j=await r.json().catch(()=>null);
   if(j&&j.ok)return j;
   if(j&&j.error==='wrong-password')return {ok:false,error:'密碼不對，這個名字已經有人設定密碼了'};
@@ -91,7 +104,7 @@ try{if(localStorage.getItem('casinoReset258')!=='1'){
 }}catch(e){}
 let hostSyncTimer=null;
 function saveWallet(){
- wallet.updatedAt=Date.now();
+ wallet.updatedAt=Date.now();wallet.pendingSync=true; // v2.9.9 結算先標待同步，上傳成功才清
  try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles));
      localStorage.setItem('casinoWalletV1',JSON.stringify(wallet))}catch(e){}
  // 同步一份到主機（借紀錄通道存 profile 快照，紀錄頁會濾掉不顯示）：
@@ -100,6 +113,8 @@ function saveWallet(){
  clearTimeout(hostSyncTimer);
  hostSyncTimer=setTimeout(()=>syncProfileToHost(false),350);
 }
+function markWalletSynced(){wallet.pendingSync=false;
+ try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){}}
 function syncProfileToHost(keepalive){try{cloudSyncNow(false)}catch(e){}
  try{
   const entry={id:'casino-profile-'+normName(curName)+'-'+(wallet.updatedAt||Date.now()),ts:wallet.updatedAt||Date.now(),
@@ -116,13 +131,15 @@ async function restoreProfileFromHost(name,force){
   if(!r||!r.ok||!Array.isArray(r.records))return false;
   const mine=r.records.filter(e=>e&&!e.deleted&&String(e.id||'').indexOf('casino-profile-'+normName(name))===0
    &&typeof e.balance==='number'&&(e.ts||0)>=LB_RESET_TS).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]; // 重置前舊金額不恢復
-  if(mine&&(force||(mine.ts||0)>=(wallet.updatedAt||0))){
+  // v2.9.9 不再 force 覆蓋：待同步本機、或本機真錢包遇到50000佔位快照，一律保留本機
+  if(mine&&!wallet.pendingSync&&(mine.ts||0)>(wallet.updatedAt||0)
+     &&!(isPlaceholderWallet(mine.balance,mine.stats)&&hasRealWallet(wallet))){
    wallet.balance=mine.balance;
    if(mine.bet)wallet.bet=mine.bet;
    if(mine.buyin)wallet.buyin=[5000,20000,50000].includes(mine.buyin)?mine.buyin:(mine.buyin>=10000?20000:5000);
    if(mine.skin)wallet.skin=mine.skin;
    if(mine.stats)wallet.stats=mine.stats;
-   wallet.welcomed=true;saveWallet();updateWalletHUD();
+   wallet.welcomed=true;wallet.updatedAt=mine.ts;saveWallet();wallet.updatedAt=mine.ts;updateWalletHUD();
    return true;
   }
  }catch(e){}
@@ -2031,20 +2048,50 @@ function cloudBase(){
 }
 function setCloudUrl(u){try{localStorage.setItem('casinoCloudUrl',String(u||'').trim().replace(/\/+$/,''))}catch(e){}
  cloudOnline=false;cloudSyncNow(true)}
+let _cloudSyncing=false;
 async function cloudSyncNow(force){
- const base=cloudBase();if(!base)return;
+ const base=cloudBase();if(!base||_cloudSyncing)return;
+ _cloudSyncing=true;
  try{
-  if(nameConfirmed||force){
-   await fetch(base+'/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),
-     stats:wallet.stats||null,ts:wallet.updatedAt||Date.now(),authToken:authToken||undefined})});
-  }
   const r=await(await fetch(base+'/api/leaderboard')).json();
-  if(r&&r.ok&&Array.isArray(r.players)){cloudProfilesCache=r.players;cloudOnline=true;
-   const _cs=r.players.map(e=>(e.name||'')+':'+e.balance+':'+(e.ts||0)).sort().join('|');
-   if(_cs!==cloudSyncNow._sig){cloudSyncNow._sig=_cs;
-    if(typeof drawBoardSign==='function')drawBoardSign._cache=null}}
+  if(!r||!r.ok||!Array.isArray(r.players))throw new Error('bad');
+  cloudProfilesCache=r.players;cloudOnline=true;
+  if(nameConfirmed||force){
+   const mine=r.players.find(e=>normName(e.name||'')===normName(curName))||null;
+   const decision=force&&hasRealWallet(wallet)&&(!mine||isPlaceholderWallet(mine.balance,mine.stats))
+     ?'upload':mergeWalletDecision(wallet,mine);
+   if(decision==='adopt'&&mine){ // 別台真的較新才帶回來
+    wallet.balance=mine.balance;if(mine.skin)wallet.skin=mine.skin;
+    if(mine.stats)wallet.stats=mine.stats;
+    wallet.welcomed=true;wallet.updatedAt=mine.ts||Date.now();
+    markWalletSynced();updateWalletHUD();
+   }else if(decision==='upload'){
+    const upload=async()=>{
+     const ts=Math.max(Date.now(),(mine&&mine.ts||0)+1,wallet.updatedAt||0);
+     const resp=await fetch(base+'/api/profile',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),
+       stats:wallet.stats||null,ts,authToken:authToken||undefined})});
+     return {resp,ts}};
+    let {resp,ts}=await upload();
+    if(resp.status===401){ // v2.9.9 token失效/雲端清空重建：用本場密碼重新登入再上傳本機
+     let pw='';try{pw=sessionStorage.getItem('casinoPw')||''}catch(e){}
+     if(pw){const ca=await cloudAuth(curName,pw,
+       {balance:Math.round(wallet.balance),skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed});
+      if(ca&&ca.ok&&ca.token){markAuthed(curName,ca.token);({resp,ts}=await upload())}}}
+    if(resp.ok){wallet.updatedAt=ts;markWalletSynced();
+     const e=cloudProfilesCache.find(x=>normName(x.name||'')===normName(curName));
+     if(e){e.balance=Math.round(wallet.balance);e.skin=wallet.skin||'jj';e.stats=wallet.stats||null;e.ts=ts}
+     else cloudProfilesCache.push({name:curName,skin:wallet.skin||'jj',
+       balance:Math.round(wallet.balance),stats:wallet.stats||null,ts});
+    } // 上傳失敗：pendingSync 保留，下個5秒週期自動重試，不被排行榜蓋掉
+   }
+  }
+  const _cs=cloudProfilesCache.map(e=>(e.name||'')+':'+e.balance+':'+(e.ts||0)).sort().join('|');
+  if(_cs!==cloudSyncNow._sig){cloudSyncNow._sig=_cs;
+   if(typeof drawBoardSign==='function')drawBoardSign._cache=null}
  }catch(e){cloudOnline=false}
+ _cloudSyncing=false;
 }
 function cloudStart(){if(cloudTimer)return;cloudSyncNow(false);fetchHostProfiles();
  cloudTimer=setInterval(()=>{cloudSyncNow(false);fetchHostProfiles()},5000)} // 每5秒即時同步排行榜＋iPad真人（看板預覽也要看到玩家2）
@@ -2055,10 +2102,14 @@ function realPlayers(){ // 手機本機名字＋主機上iPad登錄名字，合�
  hostProfilesCache.forEach(e=>{const n=e.profileName||(e.players&&e.players[0])||'玩家';
   map[normName(n)]={name:n,skin:e.skin||'jj',balance:Math.round(e.balance),ai:false,ts:e.ts||0,stats:e.stats||null}});
  cloudProfilesCache.forEach(e=>{const n=e.name||'玩家';const old=map[normName(n)];
+  // v2.9.9 雲端50000佔位不蓋本機/主機真紀錄
+  if(old&&isPlaceholderWallet(e.balance,e.stats)&&!isPlaceholderWallet(old.balance,old.stats))return;
   if(!old||(e.ts||0)>=(old.ts||0))map[normName(n)]={name:n,skin:e.skin||'jj',balance:Math.round(e.balance),ai:false,ts:e.ts||0,stats:e.stats||null}});
  Object.keys(profiles).forEach(k=>{const p=profiles[k];if(!p||typeof p.balance!=='number')return;
   const n=p.name||k,old=map[k];
-  if(!old||(p.updatedAt||0)>=(old.ts||0))map[k]={name:n,skin:p.skin||'jj',balance:Math.round(p.balance),ai:false,ts:p.updatedAt||0,stats:p.stats||null}});
+  if(!old||p.pendingSync||(p.updatedAt||0)>=(old.ts||0)
+     ||(isPlaceholderWallet(old.balance,old.stats)&&hasRealWallet(p)))
+   map[k]={name:n,skin:p.skin||'jj',balance:Math.round(p.balance),ai:false,ts:p.updatedAt||0,stats:p.stats||null}});
  map[normName(curName)]={name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),ai:false,ts:Date.now(),me:true,stats:wallet.stats||null};
  return Object.values(map);
 }
@@ -2887,7 +2938,10 @@ function nameEntry(mode){
   if(pw.length<4){fail('密碼至少 4 個字');return}
   btn.disabled=true;btn.textContent='驗證中…';
   // v2.9.5 先驗密碼：雲端有帳號照雲端，連不上/沒雲端照本機；舊玩家這次設定
-  const ca=await cloudAuth(name,pw);
+  const _localProf=profiles[normName(name)];
+  const ca=await cloudAuth(name,pw,_localProf&&hasRealWallet(_localProf)
+   ?{balance:Math.round(_localProf.balance),skin:_localProf.skin||'jj',
+     stats:_localProf.stats||null,welcomed:!!_localProf.welcomed}:null);
   if(ca&&!ca.ok){fail(ca.error);return}
   if(!ca){const lc=await localPwCheck(name,pw);
    if(!lc.ok){fail(lc.error);return}}
@@ -2901,8 +2955,13 @@ function nameEntry(mode){
   try{localStorage.setItem('casinoNameConfirmed','1')}catch(e){}
   if(!wallet.pwHash)await localPwSet(name,pw); // 本機也存雜湊（離線驗證）
   markAuthed(name,ca&&ca.token?ca.token:'');
+  try{sessionStorage.setItem('casinoPw',pw)}catch(e){} // 本場重登用，不存localStorage
+  // v2.9.9 雲端剛重建/佔位50000而本機有真錢包：標待同步補傳，絕不採雲端金額
+  if(existed&&hasRealWallet(wallet)&&ca&&ca.player
+     &&isPlaceholderWallet(ca.player.balance,ca.player.stats))wallet.pendingSync=true;
   if(ca&&ca.player&&typeof ca.player.balance==='number'
-     &&(ca.player.ts||0)>(wallet.updatedAt||0)&&!existed){
+     &&(ca.player.ts||0)>(wallet.updatedAt||0)&&!existed&&!ca.isNew
+     &&!isPlaceholderWallet(ca.player.balance,ca.player.stats)){
    wallet.balance=ca.player.balance; // 換裝置登入：雲端金額帶回來
    if(ca.player.skin)wallet.skin=ca.player.skin;
    if(ca.player.stats)wallet.stats=ca.player.stats;}
