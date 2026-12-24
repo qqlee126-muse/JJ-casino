@@ -70,12 +70,106 @@ function freshPresence(){const now=Date.now();
    SSE 即時推播＋心跳回傳，離線後來的人 10 分鐘內看得到最近一則 */
 const BROADCAST_TTL=10*60*1000;
 function latestBroadcast(){const b=db.broadcast;
-  return b&&b.text&&Date.now()-(b.ts||0)<=BROADCAST_TTL?b:null}
+  if(b&&b.text&&Date.now()-(b.ts||0)<=BROADCAST_TTL)return b;
+  const r=db.randomBroadcast; // 隨機宣導只給剛進來的人看新鮮的，不蓋手動/贏錢廣播
+  return r&&r.text&&Date.now()-(r.ts||0)<=3*60*1000?r:null}
+/* v2.9.14 隨機真實賭場廣播：伺服器統一每5分鐘一則，宣導＋好笑碎唸混合，
+   短時間不重複；有人在線才播。台詞全原創。 */
+const RANDOM_BC_LINES=[
+ '請{name}到停車場移車，您的車擋到財神爺的路了',
+ '宣導：和氣生財，請勿打架，吵架請改比誰的籌碼疊得高',
+ '喝酒不開車，開車不喝酒，贏錢請搭計程車回家',
+ '請保管好隨身物品，錢包跟好運一樣，要自己顧好',
+ '籌碼兌換請到櫃檯，排隊時請勿插隊，插隊者罰看別人贏錢',
+ '未滿18歲不得進入賭場，小朋友請到練功房打怪',
+ '場內請勿吸菸，想抽的請到門口跟機器貓雕像作伴',
+ '遺失物品請到服務台，遺失好運的請到拉霸機前重新排隊',
+ '幸運抽獎即將開始，請各位賓客把笑容準備好',
+ '祝各位賓客好運連連，贏錢記得請主管喝珍奶',
+ '請{name}注意，您的朋友在門口等您，說要一起去吃宵夜',
+ '提醒：手機請調靜音，贏錢的歡呼聲可以不用靜音',
+ '本賭場冷氣很強，輸到心寒的賓客請多穿一件',
+ '請勿在機台上睡覺，拉霸機不是按摩椅',
+ '主管碎唸：今天帳本很漂亮，大家繼續保持，別讓我加班',
+ '機器貓雕像提醒：點我可以開 QR，摸我不會變有錢',
+ '拉霸機今天心情很好，剛剛還對我眨了三個7',
+ '小瑪莉表示：燈跑得快不代表我跑得快，請耐心等我',
+ '麻將桌宣導：摸牌請輕放，桌子是無辜的',
+ '德州撲克提醒：臉部表情管理，也是一種籌碼',
+ '大老二宣導：牌可以大，脾氣不要大',
+ '接龍區公告：卡關不是輸，是在培養耐心',
+ '練功房公告：怪物今天有上班，請勇者準時打卡',
+ '排行榜公告：第一名的位置有點擠，請大家輪流坐',
+ '主管碎唸：倍率不是我說了算，是老闆說了算，我只是打工的',
+ '貓雕像碎唸：我站這麼久，怎麼還沒人請我吃銅鑼燒',
+ '賭場諧音時間：籌碼籌碼，籌著籌著就贏碼',
+ '今天的幸運色是金色，穿金色衣服的賓客請低調炫耀',
+ '請{name}到服務台，您的好運包裹到了，請親自簽收',
+ '提醒各位：輸贏乃兵家常事，回家記得跟家人說晚安',
+ '本場禁止使用外掛，運氣外掛不在此限，請多多使用',
+ '櫃檯公告：兌換籌碼免手續費，兌換好心情免費加贈',
+ '停車場公告：車牌尾數是7的賓客，今天跟拉霸很有緣',
+ '主管碎唸：監視器都看著呢，贏錢的笑容請保持三秒',
+ '機器貓雕像提醒：拍照打卡可以，抱走我不行',
+ '拉霸機碎唸：我轉的不是輪盤，是各位的希望',
+ '小瑪莉碎唸：蘋果橘子檸檬，今天水果都很新鮮',
+ '宣導：理性娛樂，量力而為，開心最重要',
+ '請各位賓客離場時檢查隨身物品，別把好運落在椅子上',
+ '幸運廣播：剛剛有位賓客連贏三把，掌聲鼓勵鼓勵',
+];
+let randomBcRecent=[],nextRandomBcAt=Date.now()+(Number(process.env.RANDOM_BC_FIRST_MS)||5*60*1000);
+function pickRandomBcLine(){
+  let idx,tries=0;
+  do{idx=Math.floor(Math.random()*RANDOM_BC_LINES.length);tries++}
+  while(randomBcRecent.includes(idx)&&tries<30);
+  randomBcRecent.push(idx);if(randomBcRecent.length>8)randomBcRecent.shift();
+  let text=RANDOM_BC_LINES[idx];
+  if(text.includes('{name}')){
+    const names=[...new Set([...freshPresence().map(e=>e.name),
+      ...Object.values(db.players||{}).map(e=>e.name)].filter(Boolean))];
+    text=text.replace('{name}',names.length?names[Math.floor(Math.random()*names.length)]:'各位賓客');
+  }
+  return text.slice(0,100);
+}
+/* v2.9.14 福利buff：抽到福利時該台/桌10分鐘贏錢+10%真的生效，刷新不疊加倍率 */
+const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃'];
+function currentPromo(){const p=db.promo;
+  return p&&PROMO_GAMES.includes(p.game)&&Date.now()<p.until?p:null}
+function makePromo(){
+  const game=PROMO_GAMES[Math.floor(Math.random()*PROMO_GAMES.length)];
+  const until=Date.now()+10*60*1000;
+  const hm=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(until));
+  const hh=hm.slice(0,2),mm=hm.slice(3,5);
+  const lines=[
+    '🔥 '+game+'熱機放福利！10分鐘內贏錢額外加碼10%（到 '+hh+':'+mm+'），快來坐！',
+    '🔥 福利時間：'+game+'現在進去，贏錢加碼10%，持續10分鐘（到 '+hh+':'+mm+'）！',
+    '🔥 '+game+'缺人放福利，10分鐘內贏錢多拿10%（到 '+hh+':'+mm+'），手腳要快！'];
+  return {text:lines[Math.floor(Math.random()*lines.length)],
+    promo:{id:'promo-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
+      game,pct:10,until}};
+}
+function randomBroadcastNow(){
+  const isPromo=Math.random()<0.3; // 宣導/碎唸/笑話/福利輪流隨機
+  const made=isPromo?makePromo():{text:pickRandomBcLine(),promo:null};
+  if(made.promo)db.promo=made.promo; // 刷新覆蓋舊buff，倍率不疊加
+  db.randomBroadcast={id:'rand-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
+    from:'賭場',text:made.text,ts:Date.now(),kind:'random',promo:made.promo};
+  saveDb();sseSend({announcement:db.randomBroadcast,autoBroadcast:autoBcSettings(),promo:currentPromo()});
+  return db.randomBroadcast;
+}
+setInterval(()=>{ // 有人在線、開關開、時間到才播；沒人就順延不浪費
+  if(!autoBcSettings().randomOn){nextRandomBcAt=Date.now()+60000;return}
+  if(Date.now()<nextRandomBcAt)return;
+  if(!freshPresence().length){nextRandomBcAt=Date.now()+60000;return}
+  randomBroadcastNow();
+  nextRandomBcAt=Date.now()+5*60*1000; // 定案5分鐘喊一次
+},20000);
 function sseSend(obj){const msg='data: '+JSON.stringify(obj)+'\n\n';
   sseClients.forEach(res=>{try{res.write(msg)}catch(e){}})}
 function autoBcSettings(){const a=db.autoBroadcast;
-  return {on:!a||a.on!==false,threshold:a&&[2000,5000,10000,15000].includes(a.threshold)?a.threshold:5000}}
-function broadcast() { sseSend({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings() }); }
+  return {on:!a||a.on!==false,threshold:a&&[2000,5000,10000,15000].includes(a.threshold)?a.threshold:5000,
+    randomOn:!a||a.randomOn!==false}}
+function broadcast() { sseSend({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings(), promo: currentPromo() }); }
 const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
 /* v2.9.10 一次性充值憑證：固定 credit id，登入/同步時套用，只加一次。
    客端已領清單（local.credits / profile credits）送回核對：雲端部署清空後
@@ -226,7 +320,7 @@ const server = http.createServer(async (req, res) => {
     saveDb(); sseSend({ announcement: db.broadcast });
     return sendJson(res, { ok:true, announcement: db.broadcast });
   }
-  if (p === '/api/broadcast') return sendJson(res, { ok:true, announcement: latestBroadcast(), autoBroadcast: autoBcSettings() });
+  if (p === '/api/broadcast') return sendJson(res, { ok:true, announcement: latestBroadcast(), autoBroadcast: autoBcSettings(), promo: currentPromo() });
   if (p === '/api/auto-broadcast-settings' && req.method === 'POST') { // v2.9.13 只有 J爸 能調
     const body = await readBody(req);
     const name = String(body.name || '').trim().slice(0, 24);
@@ -234,7 +328,8 @@ const server = http.createServer(async (req, res) => {
     if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
     db.autoBroadcast = { on: body.on !== false,
-      threshold: [2000,5000,10000,15000].includes(body.threshold) ? body.threshold : 5000 };
+      threshold: [2000,5000,10000,15000].includes(body.threshold) ? body.threshold : 5000,
+      randomOn: body.randomOn===undefined ? autoBcSettings().randomOn : body.randomOn!==false };
     saveDb(); sseSend({ autoBroadcast: autoBcSettings() });
     return sendJson(res, { ok:true, autoBroadcast: autoBcSettings() });
   }
@@ -279,19 +374,19 @@ const server = http.createServer(async (req, res) => {
       at:String(body.at||'').slice(0,24),x:num(body.x,0,4000),y:num(body.y,0,6000),
       face:body.face===-1?-1:1,dir:num(body.dir,0,7),moving:!!body.moving,
       balance:num(body.balance,0,999999999),ts:Date.now()})}
-    return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings()});
+    return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings(),promo:currentPromo()});
   }
-  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings()});
+  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings(),promo:currentPromo()});
   if (p === '/api/events') { // 即時推播（SSE）
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*', Connection: 'keep-alive' });
-    res.write('data: ' + JSON.stringify({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings() }) + '\n\n');
+    res.write('data: ' + JSON.stringify({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings(), promo: currentPromo() }) + '\n\n');
     sseClients.add(res);
     const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch (e) {} }, 25000);
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.13' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.14' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -302,13 +397,16 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { ok:false, error:'forbidden' }, 403);
       const a = e.autoBroadcast || {};
       db.autoBroadcast = { on: a.on !== false,
-        threshold: [2000,5000,10000,15000].includes(a.threshold) ? a.threshold : 5000 };
+        threshold: [2000,5000,10000,15000].includes(a.threshold) ? a.threshold : 5000,
+        randomOn: a.randomOn===undefined ? autoBcSettings().randomOn : a.randomOn!==false };
       saveDb(); sseSend({ autoBroadcast: autoBcSettings() });
       return sendJson(res, { ok:true, autoBroadcast: autoBcSettings() });
     }
     if (e && e.gameId === 'casino-broadcast') { // 本機主機通道：手動驗J爸，自動驗登入+門檻+去重
       const text = String(e.text || '').trim().slice(0, 100);
       if (!text) return sendJson(res, { ok:false, error:'empty' }, 400);
+      if (e.kind === 'random') // 雲端隨機廣播由伺服器產生，客端紀錄通道不接受冒充
+        return sendJson(res, { ok:true, ignored:'random-server-only', autoBroadcast:autoBcSettings() });
       const kind = e.kind === 'auto-real' || e.kind === 'auto-ai' ? e.kind : 'manual';
       const id = String(e.broadcastId || ('bc-'+Date.now().toString(36))).slice(0,120);
       if (kind === 'manual') {

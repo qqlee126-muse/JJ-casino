@@ -18,7 +18,10 @@ function sets(c,need){if(need===0)return c.every(x=>x===0);
  return false}
 function isWin(hand,melds){return canWinC(counts(hand),5-melds)}
 // 向聽數（16張：-1胡 0聽牌）
+const _shantenCache=new Map();
 function shanten(hand,melds){
+ const _ck=melds+'|'+hand.slice().sort((a,b)=>a-b).join(',');
+ if(_shantenCache.has(_ck))return _shantenCache.get(_ck);
  const c=counts(hand),need=5-melds;let best=99,calls=0;const memo=new Map();
  function dfs(i,st,tt,pair){
   if(++calls>200000)return need*2-(2*st+Math.min(tt,need-st))-pair;
@@ -37,7 +40,9 @@ function shanten(hand,melds){
    if(isSuit(i)&&i%9<=6&&c[i+2]>0){c[i]--;c[i+2]--;upd(dfs(i,st,tt+1,pair));c[i]++;c[i+2]++}
    c[i]--;upd(dfs(i,st,tt,pair));c[i]++}
   memo.set(key,res);return res}
- return dfs(0,0,0,0)}
+ const _r=dfs(0,0,0,0);
+ if(_shantenCache.size>4000)_shantenCache.clear();
+ _shantenCache.set(_ck,_r);return _r}
 function waits(hand,melds){const out=[],c=counts(hand);
  for(let t=0;t<34;t++)if(c[t]<4&&isWin(hand.concat(t),melds))out.push(t);return out}
 // 台數計算
@@ -210,17 +215,55 @@ function aiDiscard(p){
  if(ko.length&&Math.random()<0.9)return doKong(p,ko[0]);
  const t=chooseDiscard(p);
  discard(p,t)}
+/* v2.9.14 麻將AI加強（約七段）：向聽＋進張效率（ukeire，扣掉看得到的牌）＋
+   防守（對手副露多/後盤時，沒打過的牌較危險、現物安全）＋牌價值。
+   只用自己手牌與公開資訊（牌河/副露），不看別人手牌、不作弊。 */
+function visibleCounts(p){ // 公開看得到的牌：自己的手牌＋四家牌河＋副露
+ const c=counts(M.players[p].hand);
+ M.players.forEach(pl=>{pl.discards.forEach(t=>{if(t<34)c[t]++});
+  pl.melds.forEach(m=>m.tiles.forEach(t=>{if(t<34)c[t]++}))});
+ return c}
+function ukeire(hand,melds,vis){ // 進張種類與剩餘張數（摸到能降向聽）
+ const cur=shanten(hand,melds),hc=counts(hand);let kinds=0,tiles=0;
+ for(let t=0;t<34;t++){const left=4-(vis?vis[t]:0);if(left<=0)continue;
+  // 只算有關聯的牌（手上有、或同花色距離2內），無關孤張不可能降向聽，省時間
+  const rel=hc[t]>0||(isSuit(t)&&[t-2,t-1,t+1,t+2].some(x=>x>=0&&x<27
+    &&Math.floor(x/9)===Math.floor(t/9)&&hc[x]>0));
+  if(!rel)continue;
+  if(shanten(hand.concat(t),melds)<cur){kinds++;tiles+=left}}
+ return{kinds,tiles}}
+function dangerOf(p,t){ // 防守危險度：對手副露越多/牌河越長越可能聽牌；現物安全
+ let danger=0;
+ for(let q=0;q<4;q++){if(q===p)continue;const Q=M.players[q];
+  const threat=Q.melds.length*2+(Q.discards.length>=10?1:0)+(Q.discards.length>=14?1:0);
+  if(threat<3)continue;
+  if(Q.discards.includes(t))continue; // 現物：他打過的牌他不會胡這張
+  danger+=threat;
+  if(isSuit(t)){const r=t%9; // 筋牌略安全：對手打過同花色 r±3
+   if(Q.discards.some(d=>isSuit(d)&&Math.floor(d/9)===Math.floor(t/9)&&Math.abs(d%9-r)===3))danger-=1}}
+ return Math.max(0,danger)}
 function chooseDiscard(p){
- const P=M.players[p],hand=P.hand,melds=P.melds.length;
- let best=null,bestScore=1e9;
- [...new Set(hand)].forEach(t=>{
+ const P=M.players[p],hand=P.hand,melds=P.melds.length,vis=visibleCounts(p);
+ const cand=[...new Set(hand)].map(t=>{
   const rest=hand.slice();rest.splice(rest.indexOf(t),1);
-  let s=shanten(rest,melds)*100;
+  return{t,rest,sh:shanten(rest,melds)}});
+ const minSh=Math.min.apply(null,cand.map(c=>c.sh));
+ let best=null,bestScore=1e9;
+ cand.forEach(({t,rest,sh})=>{
+  let s=sh*100;
+  if(sh<=minSh){const u=ukeire(rest,melds,vis); // 進張效率：種類與張數越多越好
+   s-=u.kinds*2.2+u.tiles*0.55;
+   if(sh===0)s-=waits(rest,melds).length*6} // 聽牌時聽的種類多加分
   const c=counts(hand);
   if(isHonor(t)&&c[t]===1)s-=6;                 // 孤張字先打
   if(isSuit(t)&&(t%9===0||t%9===8)&&c[t]===1)s-=3; // 孤張邊張
-  if(c[t]>=3)s+=8;                              // 不拆刻子
-  s+=Math.random()*2;
+  if(c[t]>=3)s+=10;                              // 不拆刻子
+  if(c[t]===2)s+=4;                              // 保留對子（將/碰的機會）
+  if(isHonor(t)&&t>=31&&c[t]>=2)s+=6;           // 三元牌對子有台數價值
+  // 防守：自己向聽越遠越該守，聽牌/一向聽以進攻為主
+  const defW=sh>=3?2.4:sh===2?1.4:sh===1?0.6:0.15;
+  s+=dangerOf(p,t)*defW;
+  s+=Math.random()*0.6; // 高手不亂打，微隨機避免每局一模一樣
   if(s<bestScore){bestScore=s;best=t}});
  return best}
 function discard(p,t){
@@ -272,22 +315,35 @@ function claimsNoWin(from,t,passed){
   if(mjIsHuman(p)){const acts=o.chow.map(([x,y])=>(
    {label:'吃 '+tName(x)+tName(y),fn:()=>takeMeld(p,from,t,'chow',[x,y])}));
    acts.push({label:'過',fn:()=>nextTurn(from)});return mjClaimPrompt(p,from,t,acts)}
-  if(aiWantsChow(p,t,o.chow))return takeMeld(p,from,t,'chow',o.chow[0])}
+  const chowCombo=aiWantsChow(p,t,o.chow);if(chowCombo)return takeMeld(p,from,t,'chow',chowCombo)}
  nextTurn(from)}
 function aiWantsPong(p,t){
  const P=M.players[p],before=shanten(P.hand,P.melds.length);
  const rest=P.hand.slice();rest.splice(rest.indexOf(t),1);rest.splice(rest.indexOf(t),1);
- // 碰後打一張的最佳向聽
- let best=99;[...new Set(rest)].forEach(d=>{const r=rest.slice();r.splice(r.indexOf(d),1);
-  best=Math.min(best,shanten(r,P.melds.length+1))});
- return best<before||best<=0}
-function aiWantsChow(p,t,combos){
+ let best=99,bestU=-1;
+ [...new Set(rest)].forEach(d=>{const r=rest.slice();r.splice(r.indexOf(d),1);
+  const sh=shanten(r,P.melds.length+1);
+  if(sh<best){best=sh;bestU=ukeire(r,P.melds.length+1,visibleCounts(p)).tiles}
+  else if(sh===best)bestU=Math.max(bestU,ukeire(r,P.melds.length+1,visibleCounts(p)).tiles)});
+ if(best<before||best<=0)return true;
+ if(best===before&&isHonor(t))return true; // 字牌碰了有台數且不退向聽
+ return best===before&&before<=1&&bestU>=8} // 一向聽內進張夠寬才碰
+function aiWantsChow(p,t,combos){ // 回傳最佳吃法或 null：向聽進步優先，其次進張
  const P=M.players[p],before=shanten(P.hand,P.melds.length);
- return combos.some(([x,y])=>{const rest=P.hand.slice();
+ let bestCombo=null,bestKey=null;
+ combos.forEach(([x,y])=>{const rest=P.hand.slice();
   rest.splice(rest.indexOf(x),1);rest.splice(rest.indexOf(y),1);
-  let best=99;[...new Set(rest)].forEach(d=>{const r=rest.slice();r.splice(r.indexOf(d),1);
-   best=Math.min(best,shanten(r,P.melds.length+1))});
-  return best<before})}
+  let best=99,bestU=-1;
+  [...new Set(rest)].forEach(d=>{const r=rest.slice();r.splice(r.indexOf(d),1);
+   const sh=shanten(r,P.melds.length+1);
+   if(sh<best){best=sh;bestU=ukeire(r,P.melds.length+1,visibleCounts(p)).tiles}
+   else if(sh===best)bestU=Math.max(bestU,ukeire(r,P.melds.length+1,visibleCounts(p)).tiles)});
+  const key=[-best,bestU];
+  if(!bestKey||key[0]>bestKey[0]||(key[0]===bestKey[0]&&key[1]>bestKey[1])){
+   bestKey=key;bestCombo={combo:[x,y],sh:best,uke:bestU}}});
+ if(!bestCombo)return null;
+ if(bestCombo.sh<before||bestCombo.sh<=0)return bestCombo.combo;
+ return null} // 吃了沒進步就不吃，保留門清與防守彈性
 function takeMeld(p,from,t,type,combo){
  const P=M.players[p];
  M.players[from].discards.pop();M.lastDiscard=null;M.claimInfo=null;M.drawnTile=null;M.drawnFor=-1;M.prompt=null;M.turn=p;

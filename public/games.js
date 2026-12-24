@@ -890,8 +890,8 @@ function stageParams(stage){
   {mistake:.22,depth:2,timeMs:650,tactical:true,branch:1,tie:2},
   {mistake:0,depth:2,timeMs:800,tactical:true,branch:1,tie:.6},   // 第五段約普通
   {mistake:0,depth:3,timeMs:1200,tactical:true,branch:1.1,tie:.3},
-  {mistake:0,depth:3,timeMs:1600,tactical:true,branch:1.2,tie:.15},
-  {mistake:0,depth:4,timeMs:2200,tactical:true,branch:1.3,tie:.05}, // 約困難
+  {mistake:0,depth:4,timeMs:1800,tactical:true,branch:1.25,tie:.1},   // 第七段約高手
+  {mistake:0,depth:4,timeMs:2400,tactical:true,branch:1.35,tie:.05}, // 約困難
   {mistake:0,depth:5,timeMs:3000,tactical:true,branch:1.45,tie:.02},
   {mistake:0,depth:6,timeMs:4500,tactical:true,branch:1.7,tie:0}    // 大師最難
  ];

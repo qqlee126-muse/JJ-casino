@@ -153,7 +153,7 @@ function branchCap(g,diff,depthLeft){
 function searchDepth(g,diff){
  const prm=aiParams(diff);
  const small=['connect4','mancala','reversi','morris'].includes(g.id);
- if(['go','amazons','banqi','halma','jungle','junqi'].includes(g.id))return Math.min(prm.depth,prm.depth>=6?4:3);
+ if(['go','amazons','banqi','halma','jungle','junqi'].includes(g.id))return Math.min(prm.depth,prm.depth>=4?4:3); // v2.9.14 七段起圍棋/暗棋搜尋加深，時間上限防卡
  return small?Math.min(prm.depth+2,8):prm.depth}
 function aiChoose(g,st,p,diff){
  let ms=legalMoves(g,st,p);if(!ms.length)return null;
@@ -341,7 +341,7 @@ $('campaignBackBtn').onclick=backLobby;
 function showGame(){if(window.__hideCasino)window.__hideCasino();$('lobby').classList.add('hidden');$('recordsScreen').classList.add('hidden');$('gameScreen').classList.remove('hidden');
  $('gameTitle').textContent=game.icon+' '+game.name;
  const sel2=$('difficulty2');const unlocked=campaignOf(campaignProgress,game.id).unlocked;
- sel2.innerHTML=STAGE_NAMES.map((n,i)=>`<option value="${i+1}" ${i+1>unlocked&&!cupMatch?'disabled':''}>${n}${i+1>unlocked?' 🔒':''}</option>`).join('');
+ sel2.innerHTML=STAGE_NAMES.map((n,i)=>`<option value="${i+1}" ${i+1>unlocked&&!cupMatch&&!casualMatch?'disabled':''}>${n}${i+1>unlocked&&!casualMatch?' 🔒':''}</option>`).join(''); // v2.9.14 休閒桌約七段，不受段位解鎖限制
  sel2.value=String(activeStage);sel2.disabled=(mode!=='ai')}
 function backLobby(){aiGen++;aiBusy=false;if(typeof clearRematchLocal==='function')clearRematchLocal();const mj=$('mahjongScreen');if(mj)mj.classList.add('hidden');if(window.__closePoker)window.__closePoker();$('gameScreen').classList.add('hidden');$('recordsScreen').classList.add('hidden');$('campaignScreen').classList.add('hidden');$('cupScreen').classList.add('hidden');game=null;state=null;renderLobby();
  // v2.3.0 回賭城站在剛才那桌旁；連線模式回舊大廳（等對方/再開局）
