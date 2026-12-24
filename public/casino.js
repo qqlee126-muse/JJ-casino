@@ -11,7 +11,8 @@ const RATE_DEFS=[['slot','🎰 拉霸機','拉霸機'],['mari','🍎 小瑪莉',
  ['big2','🂡 大老二','大老二'],['red','🔴 撿紅點','撿紅點'],
  ['uno','🌈 UNO','UNO'],['seven','7️⃣ 排七','排七'],
  ['arena','⚔️ 練功房','練功房'],['cup','🏆 挑戰盃','挑戰盃'],
- ['ghost','👻 抽鬼牌','抽鬼牌'],['solitaire','🃏 接龍','接龍']];
+ ['ghost','👻 抽鬼牌','抽鬼牌'],['solitaire','🃏 接龍','接龍'],
+ ['blackjack','🃏 21點','21點']]; // v2.9.35 21點倍率 0%–200%
 const clampRate=v=>Math.max(0,Math.min(2,Math.round((v==null||isNaN(Number(v))?1:Number(v))*100)/100));
 function defaultRates(){const o={};RATE_DEFS.forEach(d=>o[d[0]]=1);return o}
 function normRates(src){const o=defaultRates();
@@ -20,8 +21,8 @@ function normRates(src){const o=defaultRates();
 let payoutRates=defaultRates();
 try{payoutRates=normRates(JSON.parse(localStorage.getItem('casinoPayoutV1')||'null'))}catch(e){}
 function savePayoutRates(){try{localStorage.setItem('casinoPayoutV1',JSON.stringify(payoutRates))}catch(e){}}
-function payoutPct(k){return Math.round((payoutRates[k]||1)*100)+'%'}
-function rateForGame(game){const d=RATE_DEFS.find(x=>x[2]===game);return d?(payoutRates[d[0]]||1):1}
+function payoutPct(k){return Math.round((payoutRates[k]==null?1:payoutRates[k])*100)+'%'} // v2.9.35 倍率0%要顯示0%
+function rateForGame(game){const d=RATE_DEFS.find(x=>x[2]===game);return d?(payoutRates[d[0]]==null?1:payoutRates[d[0]]):1}
 window.__payoutRates=()=>Object.assign({},payoutRates);
 window.__payoutRateFor=rateForGame;
 
@@ -245,7 +246,7 @@ function settleOnce(key,amt,formula,label){
  return applied;
 }
 /* v2.5.8 排行榜明細：真人逐局記錄（本週起，過去沒記錄的不假裝） */
-const STAT_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍'];
+const STAT_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點'];
 function gameFromLabel(label){const t=String(label||'');
  for(const g of STAT_GAMES)if(t.includes(g))return g;
  return null}
@@ -332,6 +333,7 @@ const TABLES=[
  // 麻將
  {id:'seven',  name:'排七',   sub:'由7開始・算錢', icon:'7️⃣', x:360, y:1680,w:330,h:170, kind:'money', act:'seven', color:'#6e4a1f'},
  {id:'mahjong',name:'麻將16張',sub:'台灣16張・算錢', icon:'🀄', x:1050, y:1680,w:460,h:200, kind:'money', act:'mahjong', color:'#17663a'},
+ {id:'blackjack',name:'21點',sub:'🃏 vs莊家・算錢', icon:'🃏', x:1740, y:1680,w:330,h:170, kind:'blackjack', act:'blackjack', color:'#0f5132'}, // v2.9.35
  // 撲克區
  {id:'big2',   name:'大老二', sub:'撲克・算錢', icon:'🂡', x:360, y:2080,w:330,h:170, kind:'money', act:'big2', color:'#14532d'},
  {id:'red',    name:'撿紅點', sub:'撲克・算錢', icon:'🔴', x:1050, y:2080,w:330,h:170, kind:'money', act:'red', color:'#7a1f1f'},
@@ -399,8 +401,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2932'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2932'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2935'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2935'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -776,6 +778,13 @@ function drawTable(ctx,t,time){
   drawSprite(ctx,'chair',t.x-t.w/2+18,t.y-16,80,false);
   drawSprite(ctx,'chair',t.x+t.w/2-6,t.y-16,80,true);
   drawSprite(ctx,name,t.x,baseY,w,false);
+  if(t.id==='blackjack'){ // v2.9.35 桌面21點牌面徽章（像素牌＋金字）
+   [[-52,'A','♠','#222'],[8,'K','♥','#c02718']].forEach(c=>{
+    pxR(ctx,t.x+c[0],t.y-58,52,74,'#fff');pxR(ctx,t.x+c[0],t.y-58,52,6,'#ffd76a');
+    ctx.fillStyle=c[3];ctx.font='900 32px Georgia,serif';ctx.textAlign='center';
+    ctx.fillText(c[1],t.x+c[0]+26,t.y-18);ctx.font='26px sans-serif';ctx.fillText(c[2],t.x+c[0]+26,t.y+8);});
+   ctx.fillStyle='#ffe27a';ctx.font='900 40px sans-serif';ctx.shadowColor='#000';ctx.shadowBlur=6;
+   ctx.fillText('21',t.x,t.y+58);ctx.shadowBlur=0;}
   // 前排椅子
   drawSprite(ctx,'chair',t.x-t.w/2+34,baseY+52,86,false);
   drawSprite(ctx,'chair',t.x+t.w/2-24,baseY+52,86,true);
@@ -1664,7 +1673,7 @@ function machinePayoutReport(){
   Object.keys(dg).filter(k=>k>=mon).forEach(k=>Object.keys(dg[k]||{}).forEach(g2=>add(g2,dg[k][g2],'week')));
   Object.keys(dg).filter(k=>k>=monthStart).forEach(k=>Object.keys(dg[k]||{}).forEach(g2=>add(g2,dg[k][g2],'month')));
  });
- const machines=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍'];
+ const machines=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點'];
  return machines.filter(m=>tot[m]&&tot[m].n>0)
   .map(m=>Object.assign({name:m},tot[m])) // net>0：玩家贏＝賭城賠出去；net<0：賭城賺
   .sort((a,b)=>b.net-a.net);
@@ -1756,7 +1765,7 @@ function mgrChatReply(raw){
   const totP=rows.reduce((s2,r)=>s2+profit(r),0),totN=rows.reduce((s2,r)=>s2+r.n,0);
   return{html:'老闆放心，我查過帳了：全部機台合計<b>'+money(totP)+'</b>，共 '+totN+' 局。最賺的是'+byProfit[0].name+'（'+money(profit(byProfit[0]))+'），賠最多的是'+rows[0].name+'（'+money(profit(rows[0]))+'）。'+(totP>=0?'賭場是賺錢的，不會倒閉。':'目前是賠的，建議'+mp.desc+'。要我照建議調整嗎？'),askAdjust:totP<0};
  }
- const machineHit=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍']
+ const machineHit=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','練功房','挑戰盃','抽鬼牌','接龍','21點']
   .find(m=>q.includes(m)||(m==='拉霸機'&&/拉霸|拉bar/i.test(q))||(m==='德州撲克'&&/德州/.test(q)));
  if(machineHit&&/賺|賠|虧|多少|幾局|營收|獲利/.test(q)&&!/倍率|賠率/.test(q)){
   const r=rows.find(x=>x.name===machineHit);
@@ -2496,7 +2505,7 @@ function loopFrame(ts){
  drawCrispOverlay(ctx,vw,vh,ts/1000,scale);
 }
 function showCasino(atTableId){
- ['lobby','gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','recordsScreen','slotScreen','mariScreen','arenaScreen']
+ ['lobby','gameScreen','mahjongScreen','pokerScreen','campaignScreen','cupScreen','recordsScreen','slotScreen','mariScreen','arenaScreen','bjScreen']
   .forEach(id=>{const el=$(id);if(el)el.classList.add('hidden')});
  const cs=$('casinoScreen');if(cs)cs.classList.remove('hidden');
  if(atTableId){const t=ALL.find(x=>x.id===atTableId);
@@ -2531,7 +2540,7 @@ function mergePresence(records,selfId,now){
 window.__mergePresence=mergePresence;
 function currentAt(){
  const vis=id=>{const e=$(id);return e&&!e.classList.contains('hidden')};
- if(vis('arenaScreen'))return'練功房'; if(vis('mariScreen'))return'小瑪莉台'; if(vis('slotScreen'))return'拉霸機';
+ if(vis('bjScreen'))return'21點桌'; if(vis('arenaScreen'))return'練功房'; if(vis('mariScreen'))return'小瑪莉台'; if(vis('slotScreen'))return'拉霸機';
  if(vis('pokerScreen'))return'撲克桌'; if(vis('mahjongScreen'))return'麻將桌';
  if(vis('gameScreen'))return'棋桌'; if(vis('casinoScreen'))return'';
  return'';
@@ -2902,12 +2911,13 @@ const RANDOM_BC_LINES=[
 let randomBcRecent=[];
 /* v2.9.14 福利buff：隨機廣播抽到福利時，哪台/哪桌10分鐘贏錢+10%真的生效，
    可刷新（換台或延長時間）但倍率不疊加；客人被誘導走過去坐。 */
-const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃'];
+const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃','21點'];
 const PROMO_TABLE={拉霸機:()=>slots[1],小瑪莉:()=>mariTable,麻將:()=>TABLES.find(t=>t.id==='mahjong'),
  德州撲克:()=>TABLES.find(t=>t.id==='texas'),大老二:()=>TABLES.find(t=>t.id==='big2'),
  撿紅點:()=>TABLES.find(t=>t.id==='red'),UNO:()=>TABLES.find(t=>t.id==='uno'),
  排七:()=>TABLES.find(t=>t.id==='seven'),抽鬼牌:()=>TABLES.find(t=>t.id==='oldmaid'),
- 接龍:()=>TABLES.find(t=>t.id==='sol'),練功房:()=>arenaDoor,挑戰盃:()=>TABLES.find(t=>t.id==='cup')};
+ 接龍:()=>TABLES.find(t=>t.id==='sol'),練功房:()=>arenaDoor,挑戰盃:()=>TABLES.find(t=>t.id==='cup'),
+ '21點':()=>TABLES.find(t=>t.id==='blackjack')};
 let activePromo=null;
 try{const _p=JSON.parse(localStorage.getItem('casinoPromo')||'null');
  if(_p&&PROMO_GAMES.includes(_p.game)&&Date.now()<_p.until)activePromo=_p}catch(e){}
@@ -3037,6 +3047,10 @@ function renderPrompt(){
  }else if(t.kind==='slot'){
   h+='<div class="promptNote">中兩個賠1倍・三個7賠250倍・三鑽石120倍</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🎰 坐下拉霸</button>';
+ }else if(t.kind==='blackjack'){
+  h+='<div class="promptNote">21點賠1.5倍・莊家17停・可雙倍・莊家明牌A可買保險</div>'
+   +betRowHTML([100,500,1000],wallet.bet,'bet')
+   +'<button class="btn primary sitBtn" id="sitBtn">🪑 坐下玩21點</button>';
  }else if(t.kind==='mari'){
   h+='<div class="promptNote">蘋果5倍・橘子10・檸檬15・鈴鐺20・西瓜20・星星30・77 40・BAR 50</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🍎 坐下玩小瑪莉</button>';
@@ -3162,7 +3176,7 @@ const AI_SEED_NAMES=['小玲','阿哲','美惠','建宏','淑芬','志豪','雅�
  'Momo','Ken','Yuki','Luna','Leo','Mia','Ryan','Emma','Kevin','Sophie',
  'ai-extra-51','ai-extra-52','ai-extra-53','ai-extra-54','ai-extra-55','ai-extra-56','ai-extra-57','ai-extra-58','ai-extra-59','ai-extra-60','ai-extra-61','ai-extra-62','ai-extra-63','ai-extra-64','ai-extra-65','ai-extra-66','ai-extra-67','ai-extra-68','ai-extra-69','ai-extra-70','ai-extra-71','ai-extra-72','ai-extra-73','ai-extra-74','ai-extra-75','ai-extra-76','ai-extra-77','ai-extra-78','ai-extra-79','ai-extra-80','ai-extra-81','ai-extra-82','ai-extra-83','ai-extra-84','ai-extra-85','ai-extra-86','ai-extra-87','ai-extra-88','ai-extra-89','ai-extra-90','ai-extra-91','ai-extra-92','ai-extra-93','ai-extra-94','ai-extra-95','ai-extra-96','ai-extra-97','ai-extra-98','ai-extra-99','ai-extra-100','ai-extra-101','ai-extra-102','ai-extra-103','ai-extra-104','ai-extra-105','ai-extra-106','ai-extra-107','ai-extra-108','ai-extra-109','ai-extra-110','ai-extra-111','ai-extra-112','ai-extra-113','ai-extra-114','ai-extra-115','ai-extra-116','ai-extra-117','ai-extra-118','ai-extra-119','ai-extra-120','ai-extra-121','ai-extra-122','ai-extra-123','ai-extra-124','ai-extra-125','ai-extra-126','ai-extra-127','ai-extra-128','ai-extra-129','ai-extra-130','ai-extra-131','ai-extra-132','ai-extra-133','ai-extra-134','ai-extra-135','ai-extra-136','ai-extra-137','ai-extra-138','ai-extra-139','ai-extra-140','ai-extra-141','ai-extra-142','ai-extra-143','ai-extra-144','ai-extra-145','ai-extra-146','ai-extra-147','ai-extra-148','ai-extra-149','ai-extra-150']; // 種子照舊名字，改名金額不跳；v2.9.0 新增100位
 const AI_GAMES=[['🎰','拉霸機'],['🍎','小瑪莉'],['🀄','麻將'],['♠️','德州撲克'],['🂡','大老二'],
- ['🔴','撿紅點'],['🌈','UNO'],['7️⃣','排七'],['⚔️','練功房'],['🏆','挑戰盃'],['👻','抽鬼牌'],['🃏','接龍']];
+ ['🔴','撿紅點'],['🌈','UNO'],['7️⃣','排七'],['⚔️','練功房'],['🏆','挑戰盃'],['👻','抽鬼牌'],['🃏','接龍'],['🃏','21點']];
 function lbHash(str){let h=1779033703^str.length;for(let i=0;i<str.length;i++){h=Math.imul(h^str.charCodeAt(i),3432918353);h=h<<13|h>>>19}
  return ()=>{h=Math.imul(h^h>>>16,2246822507);h=Math.imul(h^h>>>13,3266489909);return (h^=h>>>16)>>>0}}
 function lbRng(seed){let a=lbHash(seed)();return ()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}}
@@ -3189,6 +3203,12 @@ function aiFairDelta(r,game,stake){ // 照各桌真實規則/賠率算輸贏，�
  if(name==='練功房'){ // 一隻+$100、上限50隻、被打倒-$500（跟真人一樣）
   const kills=Math.min(50,Math.floor(Math.pow(r(),1.7)*22));
   return kills*100-(r()<0.22?500:0);}
+ if(name==='21點'){ // v2.9.35 真實21點分布（基本策略）：黑傑克4.8%賠1.5倍、贏39.5%、平8.5%、輸47.2%
+  const v=r();
+  if(v<0.048)return Math.round(stake*1.5);
+  if(v<0.443)return stake;
+  if(v<0.528)return 0;
+  return -stake;}
  if(name==='德州撲克'){ // 零和對局，平均不贏不輸，輸贏照買入規模
   const v=(r()+r()+r()-1.5)/1.5; // -1..1 對稱
   return Math.round(v*stake*3/10)*10;}
@@ -3242,7 +3262,9 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
     const r=()=>{_a=_a+0x6D2B79F5|0;let t=Math.imul(_a^_a>>>15,1|_a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296};
     const off=Math.floor(r()*LB_BUCKET);
     if(b===endB&&off>(ts/1000-b*LB_BUCKET))continue; // 這局還沒打完
-    const g=plan.slot?AI_GAMES[0]:AI_GAMES[1+Math.floor(r()*(AI_GAMES.length-1))]; // 拉霸至少100局，其餘隨機各桌
+    const _bjFrom=Math.floor(Date.UTC(2026,11,24,12,10,0)/1000); // v2.9.35 21點上線後AI才玩，之前金額不跳
+    const _gn=(b*LB_BUCKET>=_bjFrom)?AI_GAMES.length:AI_GAMES.length-1;
+    const g=plan.slot?AI_GAMES[0]:AI_GAMES[1+Math.floor(r()*(_gn-1))]; // 拉霸至少100局，其餘隨機各桌
     const stake=[100,100,100,500,1000][Math.floor(r()*5)]; // 下注檔位跟真人一樣
     if(bal<=0){const delta=50000-bal;bal=50000; // 沒錢免費補滿，跟真人同一條規則
      if(wantEvents&&ts-(b*LB_BUCKET+off)*1000<3*3600*1000)events.push({t:(b*LB_BUCKET+off)*1000,name:acc.name,txt:'💝 '+acc.name+' 沒錢了，賭城免費補滿',delta});
@@ -3913,6 +3935,7 @@ function sitDown(t){
  if(typeof beep==='function')beep(760,.07);
  if(t.kind==='slot'){openSlot();return}
  if(t.kind==='mari'){openMari();return}
+ if(t.kind==='blackjack'){openBlackjack();return}
  hideCasino();
  if(t.kind==='train'){
   const g=GAMES.find(x=>x.id===trainSel);selectedGame=g;mode='ai';cupMatch=false;
@@ -4188,6 +4211,168 @@ setInterval(()=>{
  }catch(e){}
 },600);
 
+
+/* ---------- v2.9.35 21點（Blackjack）：vs莊家AI，照賭城既有原則 ----------
+   下注100/500/1000先扣錢包、結算一次入帳；要牌/停牌/雙倍/保險；
+   莊家17停（含軟17）、21點賠1.5倍、爆牌判輸、平手退注；
+   贏錢照倍率面板（21點 0%–200%）、福利buff與自動廣播走 recordStat 同一套。 */
+const BJ_SUITS=['♠','♥','♣','♦'],BJ_RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+let bjShoe=[],bj=null,bjBet=100;
+function bjNewShoe(){bjShoe=[];for(let d=0;d<6;d++)for(const su of BJ_SUITS)for(const r of BJ_RANKS)bjShoe.push({r,su});
+ for(let i=bjShoe.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[bjShoe[i],bjShoe[j]]=[bjShoe[j],bjShoe[i]]}}
+function bjDraw(){if(bjShoe.length<52)bjNewShoe();return bjShoe.pop()}
+function bjValue(hand){let v=0,aces=0;
+ hand.forEach(c=>{if(c.r==='A'){v+=11;aces++}else if('JQK'.includes(c.r))v+=10;else v+=+c.r});
+ while(v>21&&aces>0){v-=10;aces--}
+ return v}
+function bjIsBJ(hand){return hand.length===2&&bjValue(hand)===21}
+/* 純結算：回傳淨輸贏（未乘主管倍率）。stake=主注（雙倍後加倍），ins=保險注 */
+function bjNetCalc(player,dealer,stake,ins){
+ const pBJ=bjIsBJ(player),dBJ=bjIsBJ(dealer),pv=bjValue(player),dv=bjValue(dealer);
+ let net=0;
+ if(ins>0)net+=dBJ?ins*2:-ins; // 保險賠2倍（淨贏2倍保險注），沒中賠掉保險注
+ if(pBJ&&dBJ)net+=0;
+ else if(pBJ)net+=stake*1.5;
+ else if(dBJ)net-=stake;
+ else if(pv>21)net-=stake;
+ else if(dv>21)net+=stake;
+ else if(pv>dv)net+=stake;
+ else if(pv<dv)net-=stake;
+ return net}
+window.__bjValue=bjValue;window.__bjNetCalc=bjNetCalc;
+function bjCardHTML(c,hidden){
+ if(hidden)return '<div class="bjCard bjBack">🃏</div>';
+ const red=(c.su==='♥'||c.su==='♦');
+ return '<div class="bjCard'+(red?' red':'')+'"><b>'+c.r+'</b><span>'+c.su+'</span></div>'}
+function openBlackjack(){
+ hideCasino();
+ const s=$('bjScreen');s.classList.remove('hidden');
+ bjBet=[100,500,1000].includes(wallet.bet)?wallet.bet:100;
+ bj={phase:'bet',player:[],dealer:[],stake:0,ins:0,msg:'選下注，按發牌！',id:null};
+ renderBj();
+}
+function bjBusy(){return bj&&['insurance','player','dealer'].includes(bj.phase)}
+function renderBj(){
+ const s=$('bjScreen');if(!s||!bj)return;
+ const hideHole=bj.phase==='insurance'||bj.phase==='player';
+ const pv=bj.player.length?bjValue(bj.player):0;
+ const dv=bj.dealer.length?(hideHole?bjValue([bj.dealer[0]]):bjValue(bj.dealer)):0;
+ let btns='';
+ if(bj.phase==='bet'||bj.phase==='done'){
+  btns='<div class="betRow bjBetRow">'+[100,500,1000].map(b=>
+   '<button class="btn betBtn'+(b===bjBet?' on':'')+'" data-bjbet="'+b+'" '+(wallet.balance<b?'disabled':'')+'>下注 '+fmt(b)+'</button>').join('')+'</div>'
+   +'<button class="btn primary bjBigBtn" id="bjDeal" '+(wallet.balance<bjBet?'disabled':'')+'>🃏 發牌（'+fmt(bjBet)+'）</button>'
+   +(wallet.balance<100?'<button class="btn bjBigBtn" id="bjRefill">💝 免費補滿 '+fmt(50000)+'</button>':'');
+ }else if(bj.phase==='insurance'){
+  btns='<div class="bjBtnRow"><button class="btn primary bjBigBtn" id="bjInsYes" '+(wallet.balance<bj.stake/2?'disabled':'')+'>🛡 買保險 '+fmt(bj.stake/2)+'</button>'
+   +'<button class="btn bjBigBtn" id="bjInsNo">不買保險</button></div>';
+ }else if(bj.phase==='player'){
+  const canDouble=bj.player.length===2&&wallet.balance>=bj.stake;
+  btns='<div class="bjBtnRow"><button class="btn primary bjBigBtn" id="bjHit">➕ 要牌</button>'
+   +'<button class="btn bjBigBtn" id="bjStand">✋ 停牌</button>'
+   +'<button class="btn bjBigBtn" id="bjDouble" '+(canDouble?'':'disabled')+'>✌️ 雙倍</button></div>';
+ }else{
+  btns='<div class="bjBtnRow"><button class="btn bjBigBtn" disabled>莊家補牌中…</button></div>';
+ }
+ s.innerHTML='<button class="btn exitBtn" id="bjBack">🚪 回大廳</button>'
+  +'<div class="bjCab"><div class="bjTitle">🃏 21點<small>莊家17停・21點賠1.5倍・倍率 '+payoutPct('blackjack')+'</small></div>'
+  +'<div class="bjLed"><div><small>錢包</small><b>'+fmt(wallet.balance)+'</b></div>'
+  +'<div><small>本局下注</small><b>'+(bj.stake?fmt(bj.stake+(bj.ins||0)):'—')+'</b></div></div>'
+  +'<div class="bjSeat"><div class="bjSeatName">🧑‍💼 莊家'+(bj.dealer.length?'・'+dv+'點'+(hideHole?'（暗牌）':''):'')+'</div>'
+  +'<div class="bjHand">'+(bj.dealer.length?bj.dealer.map((c,i)=>bjCardHTML(c,hideHole&&i===1)).join(''):'<div class="bjCard bjEmpty">?</div><div class="bjCard bjEmpty">?</div>')+'</div></div>'
+  +'<div class="bjMsg">'+bj.msg+'</div>'
+  +'<div class="bjSeat"><div class="bjSeatName">👤 '+escHtml(curName)+(bj.player.length?'・'+pv+'點':'')+(bj.ins?'・保險 '+fmt(bj.ins):'')+'</div>'
+  +'<div class="bjHand">'+(bj.player.length?bj.player.map(c=>bjCardHTML(c,false)).join(''):'<div class="bjCard bjEmpty">?</div><div class="bjCard bjEmpty">?</div>')+'</div></div>'
+  +btns+'</div>';
+ s.querySelectorAll('[data-bjbet]').forEach(b=>b.onclick=()=>{bjBet=+b.dataset.bjbet;wallet.bet=bjBet;saveWallet();sfx('chip');renderBj()});
+ const on=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
+ on('bjBack',()=>{if(bjBusy()){toast('<div class="settleLabel">🃏 這局打完再回大廳</div>');return}
+  $('bjScreen').classList.add('hidden');showCasino('blackjack')});
+ on('bjDeal',bjDeal);on('bjRefill',()=>{window.__walletRefill();renderBj()});
+ on('bjInsYes',()=>bjInsurance(true));on('bjInsNo',()=>bjInsurance(false));
+ on('bjHit',bjHit);on('bjStand',()=>bjDealerPlay());on('bjDouble',bjDouble);
+ updateWalletHUD();
+}
+function bjDeal(){
+ if(bjBusy())return;
+ if(!window.__walletDebit(bjBet)){toast('<div class="settleLabel">錢不夠下注 '+fmt(bjBet)+'</div>');renderBj();return}
+ sfx('chip');
+ bj={phase:'player',player:[bjDraw(),bjDraw()],dealer:[bjDraw(),bjDraw()],
+     stake:bjBet,ins:0,msg:'',id:'bj-'+Date.now()+'-'+Math.random().toString(36).slice(2,7)};
+ if(bj.dealer[0].r==='A'&&wallet.balance>=bj.stake/2){
+  bj.phase='insurance';bj.msg='莊家明牌是 A，要買保險嗎？（莊家21點賠2倍）';renderBj();sfx('card');return}
+ bjAfterInsurance();
+}
+function bjInsurance(buy){
+ if(!bj||bj.phase!=='insurance')return;
+ if(buy){if(!window.__walletDebit(bj.stake/2)){toast('<div class="settleLabel">錢不夠買保險</div>');return}
+  bj.ins=bj.stake/2;sfx('chip')}
+ bjAfterInsurance();
+}
+function bjAfterInsurance(){
+ if(bjIsBJ(bj.dealer)||bjIsBJ(bj.player)){bjSettle();return}
+ bj.phase='player';bj.msg='你的回合：要牌、停牌，或雙倍只補一張';
+ renderBj();sfx('card');
+}
+function bjHit(){
+ if(!bj||bj.phase!=='player')return;
+ bj.player.push(bjDraw());sfx('card');
+ const v=bjValue(bj.player);
+ if(v>21){bjSettle();return}
+ if(v===21){bjDealerPlay();return}
+ bj.msg=v+'點，再要一張還是停牌？';renderBj();
+}
+function bjDouble(){
+ if(!bj||bj.phase!=='player'||bj.player.length!==2)return;
+ if(!window.__walletDebit(bj.stake)){toast('<div class="settleLabel">錢不夠雙倍</div>');return}
+ bj.stake*=2;bj.player.push(bjDraw());sfx('chip');
+ if(bjValue(bj.player)>21){bjSettle();return}
+ bjDealerPlay();
+}
+function bjDealerPlay(){
+ if(!bj||bj.phase==='done')return;
+ bj.phase='dealer';bj.msg='莊家翻牌…';renderBj();sfx('card');
+ const step=()=>{
+  if(!bj||bj.phase!=='dealer')return;
+  if(bjValue(bj.dealer)<17){bj.dealer.push(bjDraw());sfx('card');renderBj();setTimeout(step,650)}
+  else bjSettle();
+ };
+ setTimeout(step,650);
+}
+function bjSettle(){
+ if(!bj||bj.phase==='done')return;
+ bj.phase='done';
+ const pv=bjValue(bj.player),dv=bjValue(bj.dealer);
+ const pBJ=bjIsBJ(bj.player),dBJ=bjIsBJ(bj.dealer);
+ const netBase=bjNetCalc(bj.player,bj.dealer,bj.stake,bj.ins);
+ const rate=payoutRates.blackjack==null?1:payoutRates.blackjack;
+ const net=netBase>0?Math.round(netBase*rate):netBase; // 贏錢照倍率面板，輸照舊
+ const staked=bj.stake+bj.ins;
+ const payout=Math.max(0,staked+net);
+ if(payout>0){wallet.balance+=payout;saveWallet()}
+ let title;
+ if(pBJ&&dBJ)title='雙方21點，平手退注';
+ else if(pBJ)title='🎉 21點！賠1.5倍';
+ else if(dBJ)title='莊家21點';
+ else if(pv>21)title='爆牌了（'+pv+'點）';
+ else if(dv>21)title='莊家爆牌（'+dv+'點），你贏了！';
+ else if(pv>dv)title='你贏了（'+pv+' > '+dv+'）';
+ else if(pv<dv)title='莊家贏（'+dv+' > '+pv+'）';
+ else title='平手退注（'+pv+'點）';
+ if(bj.ins>0)title+=(dBJ?'・保險賠2倍':'・保險沒中');
+ bj.msg=title+'・淨'+(net>0?'贏 +':net<0?'輸 −':'±')+fmt(Math.abs(net));
+ if(wallet.balance<=0){wallet.balance=50000;saveWallet();
+  bj.msg+='・💝 沒錢了免費補滿 '+fmt(50000)}
+ settledKeys.add(bj.id);recordStat('21點',net); // 福利buff＋自動廣播同套，只結算一次
+ if(net>0){coinBurst();sfx(pBJ?'register':'win')}else if(net===0)sfx('coin');
+ toast('<div class="settleAmt '+(net>0?'win':net<0?'lose':'draw')+'">'
+  +(net>0?'+':net<0?'−':'±')+fmt(Math.abs(net))+'</div>'
+  +'<div class="settleLabel">🃏 21點・'+title+'</div>'
+  +'<div class="settleFormula">下注 '+fmt(staked)+(netBase>0&&rate!==1?'・主管倍率 '+Math.round(rate*100)+'%':'')
+  +'・錢包 '+fmt(wallet.balance)+'</div>');
+ renderBj();
+}
+window.__openBlackjack=openBlackjack;
 
 /* ---------- 小瑪莉（台灣經典水果機） ---------- */
 const MARI_SYMS=[

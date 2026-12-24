@@ -136,7 +136,7 @@ function pickRandomBcLine(){
   return text.slice(0,100);
 }
 /* v2.9.14 福利buff：抽到福利時該台/桌10分鐘贏錢+10%真的生效，刷新不疊加倍率 */
-const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃'];
+const PROMO_GAMES=['拉霸機','小瑪莉','麻將','德州撲克','大老二','撿紅點','UNO','排七','抽鬼牌','接龍','練功房','挑戰盃','21點']; // v2.9.35
 function currentPromo(){const p=db.promo;
   return p&&PROMO_GAMES.includes(p.game)&&Date.now()<p.until?p:null}
 function makePromo(){
@@ -482,7 +482,7 @@ const server = http.createServer(async (req, res) => {
     if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
     const clamp=v=>Math.max(0,Math.min(2,v==null||isNaN(Number(v))?1:Number(v)));
-    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire'];
+    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire','blackjack']; // v2.9.35 21點倍率
     db.payoutRates = { ts:Date.now() };
     keys.forEach(k=>db.payoutRates[k]=clamp(body[k])); // v2.9.33 所有機台倍率 0%–200%
     saveDb(); broadcast();
@@ -727,7 +727,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.34' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.35' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
