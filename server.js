@@ -73,7 +73,9 @@ function latestBroadcast(){const b=db.broadcast;
   return b&&b.text&&Date.now()-(b.ts||0)<=BROADCAST_TTL?b:null}
 function sseSend(obj){const msg='data: '+JSON.stringify(obj)+'\n\n';
   sseClients.forEach(res=>{try{res.write(msg)}catch(e){}})}
-function broadcast() { sseSend({ players: publicPlayers(), announcement: latestBroadcast() }); }
+function autoBcSettings(){const a=db.autoBroadcast;
+  return {on:!a||a.on!==false,threshold:a&&[2000,5000,10000,15000].includes(a.threshold)?a.threshold:5000}}
+function broadcast() { sseSend({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings() }); }
 const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
 /* v2.9.10 一次性充值憑證：固定 credit id，登入/同步時套用，只加一次。
    客端已領清單（local.credits / profile credits）送回核對：雲端部署清空後
@@ -220,11 +222,51 @@ const server = http.createServer(async (req, res) => {
     if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
     db.broadcast = { id:'bc-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
-      from:name, text, ts:Date.now() };
+      from:name, text, ts:Date.now(), kind:'manual' };
     saveDb(); sseSend({ announcement: db.broadcast });
     return sendJson(res, { ok:true, announcement: db.broadcast });
   }
-  if (p === '/api/broadcast') return sendJson(res, { ok:true, announcement: latestBroadcast() });
+  if (p === '/api/broadcast') return sendJson(res, { ok:true, announcement: latestBroadcast(), autoBroadcast: autoBcSettings() });
+  if (p === '/api/auto-broadcast-settings' && req.method === 'POST') { // v2.9.13 只有 J爸 能調
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const rec = db.players[norm(name)];
+    if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'forbidden' }, 403);
+    db.autoBroadcast = { on: body.on !== false,
+      threshold: [2000,5000,10000,15000].includes(body.threshold) ? body.threshold : 5000 };
+    saveDb(); sseSend({ autoBroadcast: autoBcSettings() });
+    return sendJson(res, { ok:true, autoBroadcast: autoBcSettings() });
+  }
+  if (p === '/api/auto-broadcast' && req.method === 'POST') { // v2.9.13 贏超過門檻自動廣播
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const text = String(body.text || '').trim().slice(0, 100);
+    const kind = body.kind === 'auto-ai' ? 'auto-ai' : 'auto-real';
+    const amount = Math.round(Number(body.amount) || 0);
+    const id = String(body.id || '').slice(0, 120);
+    const set = autoBcSettings();
+    if (!text || !id) return sendJson(res, { ok:false, error:'bad', autoBroadcast:set }, 400);
+    if (!set.on || amount <= set.threshold)
+      return sendJson(res, { ok:false, error:'below-threshold', autoBroadcast:set });
+    const rec = db.players[norm(name)];
+    if (!rec || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'forbidden', autoBroadcast:set }, 403);
+    if (!Array.isArray(db.autoBroadcastIds)) db.autoBroadcastIds = [];
+    if (db.autoBroadcastIds.includes(id))
+      return sendJson(res, { ok:false, error:'duplicate', autoBroadcast:set });
+    const now = Date.now();
+    // AI 防洗版：8秒內只接受更大金額；真人優先不擋
+    if (kind === 'auto-ai' && now - (db.lastAutoAiAt || 0) < 8000 && amount <= (db.lastAutoAiAmount || 0))
+      return sendJson(res, { ok:false, error:'throttled', autoBroadcast:set });
+    db.autoBroadcastIds.push(id);
+    if (db.autoBroadcastIds.length > 300) db.autoBroadcastIds = db.autoBroadcastIds.slice(-300);
+    if (kind === 'auto-ai') { db.lastAutoAiAt = now; db.lastAutoAiAmount = amount; }
+    db.broadcast = { id, from: String(body.winner || name).slice(0,24), text, ts: now,
+      kind, amount, game: String(body.game || '').slice(0,24) };
+    saveDb(); sseSend({ announcement: db.broadcast, autoBroadcast: set });
+    return sendJson(res, { ok:true, announcement: db.broadcast, autoBroadcast: set });
+  }
   if (p === '/api/presence' && req.method === 'POST') { // v2.9.10 在線真人心跳
     const body = await readBody(req);
     const pid=String(body.presenceId||'').slice(0,64);
@@ -237,35 +279,58 @@ const server = http.createServer(async (req, res) => {
       at:String(body.at||'').slice(0,24),x:num(body.x,0,4000),y:num(body.y,0,6000),
       face:body.face===-1?-1:1,dir:num(body.dir,0,7),moving:!!body.moving,
       balance:num(body.balance,0,999999999),ts:Date.now()})}
-    return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast()});
+    return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings()});
   }
-  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast()});
+  if (p === '/api/presence') return sendJson(res,{ok:true,online:freshPresence(),announcement:latestBroadcast(),autoBroadcast:autoBcSettings()});
   if (p === '/api/events') { // 即時推播（SSE）
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
       'Access-Control-Allow-Origin': '*', Connection: 'keep-alive' });
-    res.write('data: ' + JSON.stringify({ players: publicPlayers(), announcement: latestBroadcast() }) + '\n\n');
+    res.write('data: ' + JSON.stringify({ players: publicPlayers(), announcement: latestBroadcast(), autoBroadcast: autoBcSettings() }) + '\n\n');
     sseClients.add(res);
     const hb = setInterval(() => { try { res.write(':hb\n\n'); } catch (e) {} }, 25000);
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.12' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.13' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
     const body = await readBody(req), e = body.entry;
-    if (e && e.gameId === 'casino-broadcast') { // v2.9.11 本機主機通道的廣播也要驗 J爸+token
+    if (e && e.gameId === 'casino-auto-settings') { // v2.9.13 本機通道設定也要驗 J爸+token
       const rec = db.players[norm(e.from || '')];
       if (norm(e.from || '') !== 'j爸' || !rec || !rec.pwHash || !tokenOk(e.from, e.authToken))
         return sendJson(res, { ok:false, error:'forbidden' }, 403);
+      const a = e.autoBroadcast || {};
+      db.autoBroadcast = { on: a.on !== false,
+        threshold: [2000,5000,10000,15000].includes(a.threshold) ? a.threshold : 5000 };
+      saveDb(); sseSend({ autoBroadcast: autoBcSettings() });
+      return sendJson(res, { ok:true, autoBroadcast: autoBcSettings() });
+    }
+    if (e && e.gameId === 'casino-broadcast') { // 本機主機通道：手動驗J爸，自動驗登入+門檻+去重
       const text = String(e.text || '').trim().slice(0, 100);
       if (!text) return sendJson(res, { ok:false, error:'empty' }, 400);
-      if (!db.broadcast || db.broadcast.id !== e.broadcastId) {
-        db.broadcast = { id: String(e.broadcastId || ('bc-'+Date.now().toString(36))).slice(0,64),
-          from: e.from, text, ts: e.ts || Date.now() };
-        saveDb(); sseSend({ announcement: db.broadcast });
+      const kind = e.kind === 'auto-real' || e.kind === 'auto-ai' ? e.kind : 'manual';
+      const id = String(e.broadcastId || ('bc-'+Date.now().toString(36))).slice(0,120);
+      if (kind === 'manual') {
+        const rec = db.players[norm(e.from || '')];
+        if (norm(e.from || '') !== 'j爸' || !rec || !rec.pwHash || !tokenOk(e.from, e.authToken))
+          return sendJson(res, { ok:false, error:'forbidden' }, 403);
+      } else {
+        const set = autoBcSettings(), amount = Math.round(Number(e.amount) || 0);
+        if (!set.on || amount <= set.threshold)
+          return sendJson(res, { ok:false, error:'below-threshold', autoBroadcast:set });
+        if (!Array.isArray(db.autoBroadcastIds)) db.autoBroadcastIds = [];
+        if (db.autoBroadcastIds.includes(id))
+          return sendJson(res, { ok:false, error:'duplicate', autoBroadcast:set });
+        db.autoBroadcastIds.push(id);
+        if (db.autoBroadcastIds.length > 300) db.autoBroadcastIds = db.autoBroadcastIds.slice(-300);
       }
-      return sendJson(res, { ok:true, announcement: db.broadcast });
+      if (!db.broadcast || db.broadcast.id !== id) {
+        db.broadcast = { id, from: e.from, text, ts: e.ts || Date.now(), kind,
+          amount: Math.round(Number(e.amount) || 0), game: String(e.game || '').slice(0,24) };
+        saveDb(); sseSend({ announcement: db.broadcast, autoBroadcast: autoBcSettings() });
+      }
+      return sendJson(res, { ok:true, announcement: db.broadcast, autoBroadcast: autoBcSettings() });
     }
     if (e) {
       db.records.push(e); if (db.records.length > 1000) db.records = db.records.slice(-1000);

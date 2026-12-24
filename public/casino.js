@@ -233,6 +233,7 @@ function recordStat(game,delta){
  Object.keys(st.days).forEach(k=>{if(Date.now()-new Date(k+'T00:00:00').getTime()>62*86400000){delete st.days[k];delete st.dayGames[k]}});
  st.recent.unshift({t:Date.now(),game,delta});st.recent=st.recent.slice(0,8);
  saveWallet();
+ try{autoWinBroadcast(curName,wallet.skin||'jj',game,delta,false)}catch(e){} // v2.9.13 真人淨贏超過門檻自動廣播
 }
 window.__recordStat=recordStat;
 function coinBurst(){
@@ -446,7 +447,7 @@ const SPR={};
  .concat(DIR8.map(d=>'jj-idle-'+d),['s','e','n','w'].flatMap(d=>[0,1,2,3].map(i=>'jj-walk-'+d+'-'+i)))
  .concat(CHARACTERS.filter(k=>k.ready&&k.sprite&&k.dir8).flatMap(k=>
    DIR8.map(d=>k.sprite+'-idle-'+d).concat([0,1,2,3].map(i=>k.sprite+'-walk-'+i))))
- .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=302';SPR[n]=im});
+ .forEach(n=>{if(!n||SPR[n])return;const im=new Image();im.src='sprites/'+n+'.webp?v=303';SPR[n]=im});
 function sprReady(n){const im=SPR[n];return im&&im.complete&&im.naturalWidth>0}
 function drawSprite(ctx,name,cx,baseY,w,flip){
  if(!sprReady(name))return false;
@@ -1284,7 +1285,7 @@ function openManager(doneMsg){
  const ffOptsHtml=ffOpts.map(o=>'<button data-opt="'+o[0]+'">'+o[1]+'</button>').join('');
  el.innerHTML='<div class="officeCard"><h2>🧑‍💼 主管辦公室</h2>'
   +'<div class="ffWin" id="ffWin"><div class="ffName">主管 Muse</div>'
-  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=302" alt="">'
+  +'<div class="ffBody"><img src="sprites/penguin-waiter.webp?v=303" alt="">'
   +'<div class="ffTextWrap"><div id="ffText"></div><div id="ffNext">▼</div></div></div>'
   +'<div class="ffOpts" id="ffOpts">'+ffOptsHtml+'</div></div>'
   +(normName(curName)==='j爸'
@@ -1293,6 +1294,13 @@ function openManager(doneMsg){
      +'<button class="btn primary betBtn" id="bcSend">📢 發廣播</button></div>'
      +'<div id="bcMsg" class="bcMsg"></div></div>'
     :'<div class="mgrNote">📢 賭場廣播只有 J爸 能發。</div>')
+  +'<div class="bcBox"><div class="bcTitle">🎉 自動廣播（贏超過門檻就廣播，真人＋AI）</div>'
+  +(normName(curName)==='j爸'
+    ?'<div class="mgrChatRow"><button class="btn betBtn" id="autoBcToggle">'+(autoBcSettings.on?'✅ 自動廣播：開':'⬜ 自動廣播：關')+'</button></div>'
+     +'<div class="betRow">'+[2000,5000,10000,15000].map(v=>'<button class="btn betBtn autoBcTh'+(autoBcSettings.threshold===v?' on':'')+'" data-th="'+v+'">'+fmt(v)+'</button>').join('')+'</div>'
+     +'<div id="autoBcMsg" class="bcMsg">目前門檻：贏超過 '+fmt(autoBcSettings.threshold)+' 才廣播</div>'
+    :'<div class="mgrNote">自動廣播目前'+(autoBcSettings.on?'開':'關')+'，門檻贏超過 '+fmt(autoBcSettings.threshold)+'（J爸 可在辦公室調整）</div>')
+  +'</div>'
   +'<div class="mgrChatRow"><input type="text" id="mgrChatInput" maxlength="60" placeholder="打字跟主管說…" enterkeyhint="send">'
   +'<button class="btn primary betBtn" id="mgrChatSend">送出</button></div>'
   +'<div class="mgrNote">主管回覆是遊戲內建邏輯，即時查賭城的帳，不是連線到真的 Muse。</div>'
@@ -1329,6 +1337,12 @@ function openManager(doneMsg){
    else $('bcMsg').textContent='❌ '+r.error};
   bcBtn.onclick=doBc;
   bcIn.onkeydown=e=>{if(e.key==='Enter')doBc()}}
+ const abT=$('autoBcToggle');
+ if(abT)abT.onclick=async()=>{const r=await saveAutoBcSettings(!autoBcSettings.on,autoBcSettings.threshold);
+  const m=$('autoBcMsg');if(m)m.textContent=r.ok?('✅ 自動廣播已'+(autoBcSettings.on?'開啟':'關閉')):('❌ '+r.error);openManager()};
+ el.querySelectorAll('.autoBcTh').forEach(b=>b.onclick=async()=>{
+  const r=await saveAutoBcSettings(autoBcSettings.on,parseInt(b.dataset.th,10));
+  const m=$('autoBcMsg');if(m)m.textContent=r.ok?('✅ 門檻改為贏超過 '+fmt(autoBcSettings.threshold)+'，馬上生效'):('❌ '+r.error);openManager()});
  $('mgrChatInput').onkeydown=e=>{if(e.key==='Enter')sendChat(e.target.value)};
  el.querySelectorAll('#ffOpts button').forEach(b=>b.onclick=ev=>{
   ev.stopPropagation();sfx('click');const v=b.dataset.opt;
@@ -1830,7 +1844,7 @@ function updateOnlinePanel(){
  const head='<button class="onHead" id="onlineToggle">🟢 在線真人 '+list.length+(onlineExpanded?' ▾ 收合':' ▸ 展開')+'</button>';
  const rows=onlineExpanded?list:list.slice(0,9);
  el.innerHTML=head+rows.map(p=>
-  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=302" alt="">'
+  '<div class="onRow"><span class="onDot"></span><img src="sprites/'+skinSprite(p.skin)+'.webp?v=303" alt="">'
   +'<span class="onInfo"><span class="onName'+(p.me?' onMe':'')+'">'+escHtml(p.name)+(p.me?'（你）':'')+'</span>'
   +(p.at?'<span class="onAt">🪑 '+escHtml(p.at)+'</span>':'<span class="onAt">賭城大廳</span>')
   +(onlineExpanded&&p.balance!=null?'<span class="onBal">'+fmt(p.balance)+'</span>':'')
@@ -1870,6 +1884,7 @@ async function cloudPresenceTick(gone){
     at:currentAt(),gone:!!gone,authToken:authToken||undefined})});
   const j=await r.json().catch(()=>null);
   if(j&&j.ok&&Array.isArray(j.online)){cloudOnlinePlayers=j.online;mergeCloudRemotes(j.online)}
+  if(j&&j.autoBroadcast)applyAutoBcSettings(j.autoBroadcast);
   if(j&&j.announcement)showBroadcast(j.announcement);
  }catch(e){}
  updateOnlinePanel()}
@@ -1883,31 +1898,117 @@ window.addEventListener('pagehide',()=>cloudPresenceTick(true));
    離線後來的人：10 分鐘內最近一則，進來就看到；看過的不重複跳。 */
 let lastBroadcastSeen='';try{lastBroadcastSeen=localStorage.getItem('casinoBroadcastSeen')||''}catch(e){}
 let broadcastHideTimer=null,broadcastDraft='';
-function showBroadcast(b){
- if(!b||!b.text||!b.id)return false;
- if(Date.now()-(b.ts||0)>10*60*1000)return false; // 超過10分鐘不跳
- if(b.id===lastBroadcastSeen)return false;
- lastBroadcastSeen=b.id;
- try{localStorage.setItem('casinoBroadcastSeen',b.id)}catch(e){}
+/* v2.9.13 自動廣播：贏超過門檻（預設$5,000）真人+AI都廣播，辦公室可開關/調門檻
+   （$2,000/$5,000/$10,000/$15,000），設定雲端同步全部在線照新門檻。
+   防洗版：自動廣播排隊、至少間隔8秒一則、同批挑金額最大；真人優先；
+   J爸手動廣播優先權最高、馬上播並清掉自動排隊。 */
+let autoBcSettings={on:true,threshold:5000};
+try{const _ab=JSON.parse(localStorage.getItem('casinoAutoBc')||'null');
+ if(_ab&&typeof _ab.on==='boolean')autoBcSettings={on:_ab.on,threshold:[2000,5000,10000,15000].includes(_ab.threshold)?_ab.threshold:5000}}catch(e){}
+function applyAutoBcSettings(ab){
+ if(!ab||typeof ab.on!=='boolean')return;
+ const th=[2000,5000,10000,15000].includes(ab.threshold)?ab.threshold:5000;
+ if(ab.on===autoBcSettings.on&&th===autoBcSettings.threshold)return;
+ autoBcSettings={on:ab.on,threshold:th};
+ try{localStorage.setItem('casinoAutoBc',JSON.stringify(autoBcSettings))}catch(e){}
+ if(!autoBcSettings.on)autoBcQueue.length=0;
+}
+window.__autoBcSettings=()=>Object.assign({},autoBcSettings);
+async function saveAutoBcSettings(on,threshold){
+ if(normName(curName)!=='j爸')return{ok:false,error:'只有 J爸 能調整'};
+ applyAutoBcSettings({on:!!on,threshold});
+ let cloudErr='';
+ const base=cloudBase();
+ if(base){try{const r=await fetch(base+'/api/auto-broadcast-settings',{method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name:curName,authToken:authToken||undefined,on:autoBcSettings.on,threshold:autoBcSettings.threshold})});
+  const j=await r.json().catch(()=>null);
+  if(j&&j.ok&&j.autoBroadcast)applyAutoBcSettings(j.autoBroadcast);
+  else if(r.status===403)return{ok:false,error:'伺服器拒絕：只有 J爸 本人登入才能調整'};
+  else cloudErr='雲端沒回應';
+ }catch(e){cloudErr='雲端連不上'}}
+ // 本機主機通道：iPad 掃 QR 也照新門檻
+ try{fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({entry:{id:'casino-auto-settings-'+Date.now(),ts:Date.now(),gameId:'casino-auto-settings',
+   gameName:'自動廣播設定',mode:'settings',players:[curName],from:curName,
+   autoBroadcast:Object.assign({},autoBcSettings),authToken:authToken||undefined,
+   winner:-1,result:'draw',score:'',durationSec:0,moves:0}})}).catch(()=>{})}catch(e){}
+ return{ok:true,cloudErr}}
+window.__saveAutoBcSettings=saveAutoBcSettings;
+const FEMALE_SKINS=['mage','hero-priest','fox-girl','ghost-girl','mushroom-lady','red-ponytail','berry-goddess','monkey-girl'];
+const MALE_SKINS=['jj','swordsman','hero-knight','hero-mage','hero-ninja','hero-berserker','hero-alchemist','hero-paladin','robot-boy','frog-prince','vampire-boy','armor-soldier','shark-man','hero-spike','hero-horns','hero-vfin','hero-crest','hero-flame','hero-dark'];
+function honorific(skin){return FEMALE_SKINS.includes(skin)?'美女':MALE_SKINS.includes(skin)?'帥哥':'大俠'}
+window.__honorific=honorific;
+const bcSeenIds=new Set(lastBroadcastSeen?[lastBroadcastSeen]:[]);
+const autoBcQueue=[];let bcShowingUntil=0,bcNextAutoAt=0,bcQueueTimer=null;
+let bcRepeatLeft=0;
+function displayBroadcast(b,ms){ // 同一則連播3次：停留→收起→再跳，共三次，不疊
  let el=$('broadcastBanner');
- if(!el){el=document.createElement('div');el.id='broadcastBanner';document.body.appendChild(el)}
+ if(!el){el=document.createElement('div');el.id='broadcastBanner'}
+ document.body.appendChild(el); // 永遠掛 body 最後＝最上層，各桌/機台都看得到
  el.innerHTML='';
  const txt=document.createElement('div');txt.className='bcText';
  txt.textContent='📢 賭場廣播：'+String(b.text).slice(0,100);
  const x=document.createElement('button');x.className='bcClose';x.textContent='✕';
- x.onclick=()=>{el.classList.remove('on');clearTimeout(broadcastHideTimer)};
+ x.onclick=()=>{el.classList.remove('on');clearTimeout(broadcastHideTimer);bcRepeatLeft=0;bcShowingUntil=0;scheduleAutoBc()};
  el.appendChild(txt);el.appendChild(x);
- el.classList.remove('on');void el.offsetWidth;el.classList.add('on');
  clearTimeout(broadcastHideTimer);
- broadcastHideTimer=setTimeout(()=>el.classList.remove('on'),10000); // 停留約10秒可關
- sfx('broadcast'); // 靜音時 sfx 自動不出聲
+ bcRepeatLeft=3;
+ bcShowingUntil=Date.now()+3*(ms+800);
+ const showOnce=()=>{
+  el.classList.remove('on');void el.offsetWidth;el.classList.add('on');
+  sfx('broadcast'); // 靜音時 sfx 自動不出聲
+  broadcastHideTimer=setTimeout(()=>{
+   el.classList.remove('on');bcRepeatLeft--;
+   if(bcRepeatLeft>0)broadcastHideTimer=setTimeout(showOnce,800);
+   else{bcShowingUntil=0;scheduleAutoBc()}
+  },ms)};
+ showOnce();
+}
+function scheduleAutoBc(){
+ clearTimeout(bcQueueTimer);
+ if(!autoBcQueue.length)return;
+ const wait=Math.max(bcShowingUntil-Date.now(),bcNextAutoAt-Date.now(),0);
+ bcQueueTimer=setTimeout(pumpAutoBc,wait+30);
+}
+function pumpAutoBc(){
+ const now=Date.now();
+ for(let i=autoBcQueue.length-1;i>=0;i--)if(now-autoBcQueue[i].queuedAt>90000)autoBcQueue.splice(i,1);
+ if(!autoBcQueue.length)return;
+ if(now<bcShowingUntil||now<bcNextAutoAt){scheduleAutoBc();return}
+ // 真人優先；同類挑金額最大
+ autoBcQueue.sort((a,b)=>((b.kind==='auto-real')-(a.kind==='auto-real'))||((b.amount||0)-(a.amount||0)));
+ const b=autoBcQueue.shift();
+ bcNextAutoAt=now+3*(5000+800)+2000; // 三次播完再間隔，防洗版不疊
+ displayBroadcast(b,5000); // 自動廣播每則停留5秒、連播3次可關
+ scheduleAutoBc();
+}
+function showBroadcast(b){
+ if(!b||!b.text||!b.id)return false;
+ if(Date.now()-(b.ts||0)>10*60*1000)return false; // 超過10分鐘不跳
+ if(bcSeenIds.has(b.id))return false;
+ bcSeenIds.add(b.id);if(bcSeenIds.size>300)bcSeenIds.delete(bcSeenIds.values().next().value);
+ lastBroadcastSeen=b.id;
+ try{localStorage.setItem('casinoBroadcastSeen',b.id)}catch(e){}
+ if(b.kind==='auto-real'||b.kind==='auto-ai'){
+  if(!autoBcSettings.on)return false;
+  autoBcQueue.push(Object.assign({},b,{queuedAt:Date.now()}));
+  if(autoBcQueue.length>20)autoBcQueue.splice(0,autoBcQueue.length-20);
+  pumpAutoBc();return true;
+ }
+ // J爸手動廣播：優先權最高，馬上播、清掉自動排隊
+ autoBcQueue.length=0;clearTimeout(bcQueueTimer);
+ displayBroadcast(b,6000); // 手動廣播也連播3次
  return true}
 window.__showBroadcast=showBroadcast;
 function checkLocalBroadcast(records){
- const list=(records||[]).filter(e=>e&&e.gameId==='casino-broadcast'&&e.text
-  &&normName(e.from||'')==='j爸'&&Date.now()-(e.ts||0)<=10*60*1000)
-  .sort((a,b)=>(b.ts||0)-(a.ts||0));
- if(list.length)showBroadcast({id:list[0].broadcastId||list[0].id,text:list[0].text,ts:list[0].ts})}
+ const list=(records||[]).filter(e=>e&&e.ts&&Date.now()-e.ts<=10*60*1000).sort((a,b)=>(b.ts||0)-(a.ts||0));
+ const st=list.find(e=>e.gameId==='casino-auto-settings'&&normName(e.from||'')==='j爸'&&e.autoBroadcast);
+ if(st)applyAutoBcSettings(st.autoBroadcast);
+ list.filter(e=>e.gameId==='casino-broadcast'&&e.text
+  &&(e.kind==='auto-real'||e.kind==='auto-ai'||normName(e.from||'')==='j爸'))
+  .slice(0,5).reverse().forEach(e=>showBroadcast({id:e.broadcastId||e.id,text:e.text,ts:e.ts,
+   kind:e.kind||'manual',amount:e.amount||0}))}
 async function sendBroadcast(text){
  text=String(text||'').trim().slice(0,100);
  if(!text)return{ok:false,error:'先打字再送出'};
@@ -1924,15 +2025,55 @@ async function sendBroadcast(text){
    else cloudErr='雲端沒回應';
   }catch(e){cloudErr='雲端連不上'}}
  if(!ann)ann={id:'bc-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),
-  from:curName,text,ts:Date.now()};
+  from:curName,text,ts:Date.now(),kind:'manual'};
  // 本機主機通道也送一份：iPad 掃 QR 連爸爸手機時照樣收到（不帶 token，免外露）
  try{fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({entry:{id:'casino-broadcast-'+ann.id,ts:ann.ts,gameId:'casino-broadcast',
    gameName:'賭場廣播',mode:'broadcast',players:[curName],broadcastId:ann.id,
-   from:curName,text:ann.text,winner:-1,result:'draw',score:'',durationSec:0,moves:0}})}).catch(()=>{})}catch(e){}
+   from:curName,text:ann.text,kind:'manual',winner:-1,result:'draw',score:'',durationSec:0,moves:0}})}).catch(()=>{})}catch(e){}
  showBroadcast(ann);
  return{ok:true,announcement:ann,cloudErr}}
 window.__sendBroadcast=sendBroadcast;
+/* v2.9.13 自動廣播觸發：真人結算淨贏>門檻馬上排隊優先播並送雲端給全部在線；
+   AI 模擬每台裝置算出同一批事件，用固定 id 送雲端去重，只播伺服器接受的那則防洗版 */
+const autoBcSentIds=new Set();
+function autoWinBroadcast(name,skin,game,delta,isAI,eventTs){
+ delta=Math.round(delta||0);
+ if(!autoBcSettings.on||delta<=autoBcSettings.threshold||!name||!game)return false;
+ const kind=isAI?'auto-ai':'auto-real';
+ const id=isAI?('auto-ai-'+eventTs+'-'+name+'-'+game+'-'+delta)
+              :('auto-real-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7));
+ if(autoBcSentIds.has(id)||bcSeenIds.has(id))return false;
+ autoBcSentIds.add(id);
+ const text=(name+honorific(skin)+'在'+game+'贏得 '+fmt(delta)+'！').slice(0,100);
+ const ann={id,from:name,text,ts:Date.now(),kind,amount:delta,game};
+ const base=cloudBase();
+ if(!isAI||!base)showBroadcast(ann); // 真人優先本機先播；無雲端時 AI 本機播
+ if(base){fetch(base+'/api/auto-broadcast',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name:curName,authToken:authToken||undefined,id,text,kind,amount:delta,game,winner:name})})
+  .then(r=>r.json()).then(j=>{if(j&&j.autoBroadcast)applyAutoBcSettings(j.autoBroadcast);
+   if(j&&j.ok&&j.announcement)showBroadcast(j.announcement)}).catch(()=>{})}
+ // 本機主機通道：iPad 掃 QR 也收到（雲端會以 id 去重）
+ try{fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({entry:{id:'casino-broadcast-'+id,ts:ann.ts,gameId:'casino-broadcast',
+   gameName:'賭場廣播',mode:'broadcast',players:[name],broadcastId:id,
+   from:name,text,kind,amount:delta,game,authToken:authToken||undefined,
+   winner:-1,result:'draw',score:'',durationSec:0,moves:0}})}).catch(()=>{})}catch(e){}
+ return true}
+window.__autoWinBroadcast=autoWinBroadcast;
+function autoAiBroadcastTick(){
+ if(!autoBcSettings.on||!nameConfirmed)return;
+ try{
+  const now=Date.now(),sim=aiSimAt(now,true);
+  const cand=(sim.winEvents||[]).filter(e=>e.delta>autoBcSettings.threshold
+   &&now-e.t<150000&&e.t<=now
+   &&!autoBcSentIds.has('auto-ai-'+e.t+'-'+e.name+'-'+e.game+'-'+e.delta)
+   &&!bcSeenIds.has('auto-ai-'+e.t+'-'+e.name+'-'+e.game+'-'+e.delta))
+   .sort((a,b)=>b.delta-a.delta);
+  if(cand.length){const e=cand[0]; // 同批挑金額最大一則
+   autoWinBroadcast(e.name,e.skin,e.game,e.delta,true,e.t)}
+ }catch(e){}}
+setInterval(autoAiBroadcastTick,15000);setTimeout(autoAiBroadcastTick,12000);
 /* 雲端 SSE 即時推播（在各桌也收得到）；連不上就靠 3 秒心跳 */
 let bcSse=null,bcSseBase='';
 function broadcastSseTick(){
@@ -1942,13 +2083,15 @@ function broadcastSseTick(){
  bcSseBase=base;
  try{bcSse=new EventSource(base+'/api/events');
   bcSse.onmessage=ev=>{try{const j=JSON.parse(ev.data);
+   if(j&&j.autoBroadcast)applyAutoBcSettings(j.autoBroadcast);
    if(j&&j.announcement)showBroadcast(j.announcement)}catch(e){}};
   bcSse.onerror=()=>{try{bcSse.close()}catch(e){} bcSse=null;bcSseBase=''};
  }catch(e){bcSse=null;bcSseBase=''}}
 setInterval(broadcastSseTick,4000);setTimeout(broadcastSseTick,1500);
-/* 進來先抓最近一則（10分鐘內） */
+/* 進來先抓最近一則（10分鐘內）＋自動廣播設定 */
 setTimeout(async()=>{const base=cloudBase();if(!base)return;
  try{const j=await(await fetch(base+'/api/broadcast')).json();
+  if(j&&j.autoBroadcast)applyAutoBcSettings(j.autoBroadcast);
   if(j&&j.announcement)showBroadcast(j.announcement)}catch(e){}},1800);
 function drawRemotePlayer(ctx,rp,time){
  const k=CHARACTERS.find(c=>c.id===rp.skin&&c.ready)||CHARACTERS[0];
@@ -2045,7 +2188,7 @@ function openWardrobe(){
   +'<button class="wardCloseX" id="wardCloseX" aria-label="關閉">✕</button></div>'
   +'<div class="wardScroll"><div class="wardGrid">'+CHARACTERS.map(k=>
    '<button class="wardItem'+(k.id===cur?' on':'')+(k.ready?'':' locked')+'" data-skin="'+k.id+'">'
-   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=302" alt="">':'<span class="wardSil">👤</span>')
+   +(k.ready&&k.sprite?'<img src="sprites/'+k.sprite+'.webp?v=303" alt="">':'<span class="wardSil">👤</span>')
    +'<b>'+k.name+'</b><small>'+(k.ready?k.note:'等圖片')+'</small>'
    +(k.id===cur?'<span class="wardOnTag">使用中</span>':'')+'</button>').join('')+'</div>'
   +'<div class="promptNote">全部角色八方向＋走路圖，高度跟 JJ 一樣；原創怪物也可選</div></div>'
@@ -2061,7 +2204,7 @@ function openWardrobe(){
 }
 function updateAvatar(){
  const av=document.querySelector('#casinoAvatar img');const k=curSkin();
- if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=302';
+ if(av&&k.sprite)av.src='sprites/'+k.sprite+'.webp?v=303';
 }
 
 /* ===== v2.5.6 排行榜：真人（手機＋iPad登錄名字）＋150位AI帳號混排，前10名 =====
@@ -2163,7 +2306,7 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
  const perDay=86400/LB_BUCKET,startB=Math.max(endB-win,Math.floor(LB_RESET_TS/1000/LB_BUCKET)),startDay=Math.floor(startB/perDay),endDay=Math.floor(endB/perDay); // 重置後才開始算，全部從$50,000起跑
  const today0=new Date(ts);today0.setHours(0,0,0,0);
  const mon0=mondayOf(new Date(ts)).getTime();const month0=new Date(ts);month0.setDate(1);month0.setHours(0,0,0,0); // 明細用：今日/本週/本月
- const events=[];
+ const events=[],winEvents=[];
  const out=AI_ACCOUNTS.map(acc=>{
   let bal=acc.base; // 起點跟真人一樣$50,000，沒有偷偷回血、沒有勝率調整
   const games={},recent=[],todayGames={},weekGames={},monthGames={};let todayN=0,weekN=0,monthN=0; // v2.5.8 明細帳本：每遊戲局數/勝敗/淨輸贏
@@ -2189,15 +2332,18 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
     if(gt>=month0.getTime()){monthN++;const me2=monthGames[g[1]]||(monthGames[g[1]]={n:0,net:0});me2.n++;me2.net+=delta}
     recent.push({t:gt,game:g[1],delta});if(recent.length>6)recent.shift();
     if(wantEvents&&Math.abs(delta)>=300&&ts-(b*LB_BUCKET+off)*1000<2*3600*1000)
-     events.push({t:(b*LB_BUCKET+off)*1000,name:acc.name,delta,
+     events.push({t:(b*LB_BUCKET+off)*1000,name:acc.name,skin:acc.skin,game:g[1],delta,
       txt:g[0]+' '+acc.name+' 在'+g[1]+(delta>0?'贏了 ':'輸了 ')+fmt(Math.abs(delta))});
+    if(wantEvents&&delta>100&&ts-(b*LB_BUCKET+off)*1000<2*3600*1000)
+     winEvents.push({t:(b*LB_BUCKET+off)*1000,name:acc.name,skin:acc.skin,game:g[1],delta});
    }
   }
   return {name:acc.name,skin:acc.skin,balance:Math.max(0,Math.round(bal)),ai:true,
    stats:{games,today:todayN,week:weekN,month:monthN,todayGames,weekGames,monthGames,recent:recent.slice().reverse(),since:startB*LB_BUCKET*1000}};
  });
  events.sort((a,b)=>b.t-a.t);
- const result={accounts:out,events:events.slice(0,8)};
+ winEvents.sort((a,b)=>b.t-a.t);
+ const result={accounts:out,events:events.slice(0,8),winEvents:winEvents.slice(0,80)};
  try{_aiSimCache={endB,we:!!wantEvents,t:Date.now(),v:structuredClone(result)}}catch(e){}
  return result;
 }
@@ -2548,7 +2694,7 @@ function renderLeaderboard(el){
   return n?'<span class="boardCrowns" title="週冠軍 '+n+' 次">'+'👑'.repeat(Math.min(n,8))+(n>8?'×'+n:'')+'</span>':''};
  const rowOf=p=>'<div class="boardRow tap'+(p.me?' me':'')+(p.rank<=3?' top'+p.rank:'')+'" data-board-name="'+escHtml(p.name)+'" data-board-ai="'+(p.ai?1:0)+'">'
   +'<span class="boardRank">'+(medals[p.rank-1]||p.rank)+'</span>'
-  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=302" alt="">'+crownsOf(p)+'</span>'
+  +'<span class="boardAvaWrap"><img class="boardAva" src="sprites/'+skinSprite(p.skin)+'.webp?v=303" alt="">'+crownsOf(p)+'</span>'
   +'<span class="boardName">'+escHtml(p.name)+(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'')+'</span>'
   +'<span class="boardAmt">'+fmt(p.balance)+'</span><span class="boardGo">›</span></div>';
  const rows=d.top10.map(rowOf).join('');
@@ -2634,7 +2780,7 @@ function renderBoardDetail(el){
   +'<div class="bdHead"><div class="bdStage '+wk.frameClass+(((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow'))?' hasCrown':'')+'">'
   +'<span class="bdFigure">'
   +((wk.frameClass==='frame-gold'||wk.frameClass==='frame-rainbow')?'<div class="bdCrown" style="left:'+crownPos(p.skin)[0]+'%;top:'+crownPos(p.skin)[1]+'%">👑</div>':'')
-  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=302" alt=""></span>'
+  +'<img class="bdFull" src="sprites/'+skinSprite(p.skin)+'.webp?v=303" alt=""></span>'
   +'<div class="bdCharName">'+escHtml(charName)+'</div></div>'
   +'<div class="bdWho"><div class="bdName">'+escHtml(p.name)
   +(p.me?'<em class="boardMeTag">你</em>':!p.ai?'<em class="boardRealTag">真人</em>':'<em class="bdAiTag">AI</em>')+'</div>'
@@ -4260,7 +4406,7 @@ function jukeFlipHTML(){
  JK.flip=Math.min(Math.max(0,JK.flip||0),pages-1);
  const page=items.slice(JK.flip*per,JK.flip*per+per);
  const cols=['#c83c46','#4678c8','#f0b43c','#5ab46e','#aa5ac8','#f0783c'];
- let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=302" alt="">'
+ let h='<div class="jukeFlip" id="jukeFlip"><img class="jukeFlipImg" src="sprites/jukebox-retro.webp?v=303" alt="">'
   +'<div class="jukeFlipWin">';
  if(!page.length)h+='<div class="jukeFlipEmpty">還沒歌<br>去「我的音樂」匯入<br>CD 就會在這裡翻</div>';
  page.forEach((it,i)=>{const on=(it.kind==='file'&&JK.mode==='file'&&JK.fileIdx===it.i)||(it.kind==='radio'&&JK.mode==='radio'&&JK.radioCur===it.url);
