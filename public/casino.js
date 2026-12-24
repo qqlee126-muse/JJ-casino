@@ -2469,6 +2469,13 @@ window.addEventListener('pagehide',()=>cloudPresenceTick(true));
    通道：雲端 SSE 推播＋心跳回傳（網址版/APK）；本機主機紀錄通道（iPad 掃 QR）。
    離線後來的人：10 分鐘內最近一則，進來就看到；看過的不重複跳。 */
 let lastBroadcastSeen='';try{lastBroadcastSeen=localStorage.getItem('casinoBroadcastSeen')||''}catch(e){}
+// v2.9.25 已看廣播清單持久化（不只最後一則）：重新整理也不重播，新聞另記標題
+let bcSeenList=[];try{bcSeenList=JSON.parse(localStorage.getItem('casinoBroadcastSeenIds')||'[]');
+ if(!Array.isArray(bcSeenList))bcSeenList=[]}catch(e){bcSeenList=[]}
+if(lastBroadcastSeen&&!bcSeenList.includes(lastBroadcastSeen))bcSeenList.push(lastBroadcastSeen);
+function bcRemember(id){if(!id||bcSeenList.includes(id))return;bcSeenList.push(id);
+ if(bcSeenList.length>300)bcSeenList=bcSeenList.slice(-300);
+ try{localStorage.setItem('casinoBroadcastSeenIds',JSON.stringify(bcSeenList))}catch(e){}}
 let broadcastHideTimer=null,broadcastDraft='';
 /* v2.9.14 自動廣播：贏超過門檻（預設$5,000）真人+AI都廣播，辦公室可開關/調門檻
    （$2,000/$5,000/$10,000/$15,000），設定雲端同步全部在線照新門檻。
@@ -2512,7 +2519,7 @@ const FEMALE_SKINS=['mage','hero-priest','fox-girl','ghost-girl','mushroom-lady'
 const MALE_SKINS=['jj','swordsman','hero-knight','hero-mage','hero-ninja','hero-berserker','hero-alchemist','hero-paladin','robot-boy','frog-prince','vampire-boy','armor-soldier','shark-man','hero-spike','hero-horns','hero-vfin','hero-crest','hero-flame','hero-dark'];
 function honorific(skin){return FEMALE_SKINS.includes(skin)?'美女':MALE_SKINS.includes(skin)?'帥哥':'大俠'}
 window.__honorific=honorific;
-const bcSeenIds=new Set(lastBroadcastSeen?[lastBroadcastSeen]:[]);
+const bcSeenIds=new Set(bcSeenList);
 const autoBcQueue=[];let bcShowingUntil=0,bcNextAutoAt=0,bcQueueTimer=null;
 let bcRepeatLeft=0;
 function displayBroadcast(b,ms,repeats){ // 贏錢/手動連播3次；隨機宣導連播1次停留較久
@@ -2562,10 +2569,15 @@ function showBroadcast(b){
  if(!b||!b.text||!b.id)return false;
  if(b.promo)applyPromo(b.promo); // 福利buff先生效，橫幅排隊不影響加碼
  if(Date.now()-(b.ts||0)>10*60*1000)return false; // 超過10分鐘不跳
- if(bcSeenIds.has(b.id))return false;
- bcSeenIds.add(b.id);if(bcSeenIds.size>300)bcSeenIds.delete(bcSeenIds.values().next().value);
+ // v2.9.25 新聞放過就不要重複：同ID或同標題看過不播；不是剛插播的舊新聞不補播
+ const newsKey=b.kind==='news'?('news-title:'+String(b.title||b.text||'').replace(/\s+/g,'')):null;
+ if(bcSeenIds.has(b.id)||(newsKey&&bcSeenIds.has(newsKey)))return false;
+ bcSeenIds.add(b.id);bcRemember(b.id);
+ if(newsKey){bcSeenIds.add(newsKey);bcRemember(newsKey)}
+ if(bcSeenIds.size>600)bcSeenIds.delete(bcSeenIds.values().next().value);
  lastBroadcastSeen=b.id;
  try{localStorage.setItem('casinoBroadcastSeen',b.id)}catch(e){}
+ if(b.kind==='news'&&Date.now()-(b.ts||0)>2*60*1000)return false; // 舊新聞不補播（已登記）
  if(b.kind==='random'){
   if(!autoBcSettings.randomOn)return false;
   if(Date.now()-(b.ts||0)>3*60*1000)return false; // 隨機宣導過期不補播

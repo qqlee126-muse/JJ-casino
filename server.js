@@ -70,7 +70,9 @@ function freshPresence(){const now=Date.now();
    SSE 即時推播＋心跳回傳，離線後來的人 10 分鐘內看得到最近一則 */
 const BROADCAST_TTL=10*60*1000;
 function latestBroadcast(){const now=Date.now();
-  const cands=[db.broadcast,db.newsBroadcast].filter(b=>b&&b.text&&now-(b.ts||0)<=BROADCAST_TTL)
+  // v2.9.25 新聞放過就不要重複：新聞只在插播當下即時推給在線的人，
+  // 不放進 latestBroadcast，重新整理/新玩家進來/心跳都不補播舊新聞
+  const cands=[db.broadcast].filter(b=>b&&b.text&&b.kind!=='news'&&now-(b.ts||0)<=BROADCAST_TTL)
     .sort((a,b)=>(b.ts||0)-(a.ts||0));
   if(cands.length)return cands[0];
   const r=db.randomBroadcast; // 隨機宣導只給剛進來的人看新鮮的，不蓋手動/贏錢/新聞廣播
@@ -215,10 +217,16 @@ async function newsTick(){
     nextNewsAt=Date.now()+NEWS_INTERVAL_MS;
     if(!items.length)return; // 抓不到跳過，不播假新聞
     db.newsCache={items:items.slice(0,10),fetchedAt:Date.now()};
+    // v2.9.25 去重鍵＝來源ID＋標題雜湊（同標題換來源/guid 也不重播）
+    const titleKey=it=>'t:'+crypto.createHash('sha256')
+      .update(String(it.title||'').replace(/\s+/g,'')).digest('hex').slice(0,20);
     const seen=new Set(Array.isArray(db.newsSeenIds)?db.newsSeenIds:[]);
-    const fresh=items.filter(it=>!seen.has(it.id)&&Date.now()-it.ts<12*3600*1000);
-    items.forEach(it=>seen.add(it.id)); // 本批都登記，下次只播真正新的
-    db.newsSeenIds=[...seen].slice(-200);
+    const firstRun=seen.size===0; // 雲端重啟/部署清空後第一次抓：現有新聞全登記不播，避免重播舊聞
+    const fresh=firstRun?[]:items.filter(it=>!seen.has(it.id)&&!seen.has(titleKey(it))
+      &&Date.now()-it.ts<12*3600*1000);
+    items.forEach(it=>{seen.add(it.id);seen.add(titleKey(it))}); // 本批都登記，下次只播真正新的
+    db.newsSeenIds=[...seen].slice(-400);
+    if(firstRun)console.log('news seed only (no replay):',items.length);
     if(fresh.length){
       const it=fresh[0]; // 一次只插播最新一則
       const text=('📰 重大新聞：'+it.title+'（'+it.source+'）').slice(0,160);
@@ -545,8 +553,8 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, Object.assign({ok:true}, await stockChart(/^[0-9A-Za-z]{3,6}$/.test(code)?code:'t00'))); }
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
-    announcement:db.newsBroadcast||null });
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.19' });
+    announcement:null }); // v2.9.25 不補播舊新聞
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.25' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
