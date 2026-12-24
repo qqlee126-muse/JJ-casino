@@ -254,6 +254,10 @@ const CREDIT_DEFS=[{id:'credit-fengjia-20261224-1m',name:'逢甲夜市',amount:1
  // v2.9.30 玩家2錢不見補回：雲端清空佔位$50,000蓋掉真紀錄，補到$850,000。
  // target=補到這個金額為止：已被其他裝置修復到$850,000就不再加，避免重複補兩次。
  {id:'credit-player2-20261224-restore',name:'玩家2',amount:800000,target:850000,
+  label:'🎁 主管補回：你的錢包恢復成 $850,000'},
+ // v2.9.31 上一筆用712,800當基準只補137,200，iPad本機50,000加上去變187,200又蓋回雲端。
+ // 新id再補差額到$850,000為止；已到目標加0不重複，登入跳提示。
+ {id:'credit-player2-20261224-restore2',name:'玩家2',amount:800000,target:850000,
   label:'🎁 主管補回：你的錢包恢復成 $850,000'}];
 const creditsFor=name=>CREDIT_DEFS.filter(c=>norm(c.name)===norm(name));
 const creditIds=list=>Array.isArray(list)?list.map(x=>typeof x==='string'?x:(x&&x.id)).filter(Boolean):[];
@@ -275,6 +279,9 @@ function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   creditsFor(p.name).forEach(c=>{
     const serverClaimed=credits.some(g=>g.id===c.id);
     if(serverClaimed&&!incomingCredits.includes(c.id))balance+=creditAdd(c,balance); // v2.9.30 target型只補到目標，舊裝置上傳不重複加
+    if(serverClaimed&&incomingCredits.includes(c.id)&&c.target&&balance<c.target){ // v2.9.31 舊版把部分補額加到低本機錢包又上傳，不准蓋掉已補到目標的雲端
+      const g=credits.find(x=>x.id===c.id);
+      if(g&&Date.now()-(g.ts||0)<15*60*1000)balance=c.target;}
     if(incomingCredits.includes(c.id)&&!serverClaimed)credits.push(grantRecord(c));
   });
   // v2.9.9 $50,000無紀錄佔位不准蓋掉已有真紀錄的錢包（雲端清空重建的佔位最常見）
@@ -416,6 +423,9 @@ const server = http.createServer(async (req, res) => {
     creditsFor(name).forEach(c=>{
       const serverClaimed = credits.some(g=>g.id===c.id);
       if (serverClaimed && !incomingCredits.includes(c.id)) balance += creditAdd(c, balance);
+      if (serverClaimed && incomingCredits.includes(c.id) && c.target && balance < c.target) {
+        const g = credits.find(x=>x.id===c.id);
+        if (g && Date.now()-(g.ts||0) < 15*60*1000) balance = c.target; }
       if (incomingCredits.includes(c.id) && !serverClaimed) credits.push(grantRecord(c));
     });
     db.players[k] = { name, skin: body.skin || (old && old.skin) || 'jj',
@@ -498,6 +508,10 @@ const server = http.createServer(async (req, res) => {
       const serverClaimed=rec.credits.some(g=>g.id===c.id);
       if(clientCredits.includes(c.id)){
         if(!serverClaimed){rec.credits.push(grantRecord(c));saveDb()}
+      }else if(serverClaimed&&c.target&&Math.round(rec.balance)<c.target){
+        const add=creditAdd(c,rec.balance); // v2.9.31 已發過但被蓋回低金額：登入再補到目標
+        rec.balance=Math.max(0,Math.round(rec.balance))+add;rec.ts=Date.now();
+        creditsGranted.push(grantRecord(c,add));saveDb();broadcast();
       }else if(serverClaimed){
         creditsAlready.push(rec.credits.find(g=>g.id===c.id)||grantRecord(c));
       }else{
@@ -626,7 +640,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.30' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.31' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {

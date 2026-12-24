@@ -39,9 +39,10 @@ function applyCreditGrants(grants,addToLocal,delayToast){ // 回傳實際套用�
  let applied=0;
  grants.forEach(g=>{if(!g||!g.id||wallet.credits.includes(g.id))return;
   wallet.credits.push(g.id);applied++;
-  // v2.9.30 target型補回只補到目標金額，已修復到目標不重複加、不跳0元提示
+  // v2.9.31 target型補回直接恢復成目標金額：補額是照雲端基準算的，
+  // 本機基準不同（iPad只剩50,000）只加補額會少一截又上傳蓋回雲端
   let add=Math.round(g.amount||0);
-  if(g.target)add=Math.max(0,Math.min(add,g.target-Math.round(wallet.balance)));
+  if(g.target)add=Math.max(0,g.target-Math.round(wallet.balance));
   if(addToLocal)wallet.balance+=add;
   if(add>0){const gg=Object.assign({},g,{amount:add});
    if(delayToast)setTimeout(()=>showCreditToast(gg),delayToast);else showCreditToast(gg)}});
@@ -376,8 +377,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2930'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2930'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2931'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2931'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
