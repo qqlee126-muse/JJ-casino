@@ -2090,12 +2090,12 @@ try{
   s.traverse(o=>{if(o.isMesh&&Math.abs(o.position.x-9.41)<.01&&Math.abs(o.position.z-72.77)<.01)o.visible=false;
    if(o.isMesh&&Math.abs(o.position.x-8.326)<.01&&Math.abs(o.position.z-72.77)<.01)o.visible=false;});
   const stoneC=document.createElement('canvas');stoneC.width=stoneC.height=512;
-  const g=stoneC.getContext('2d');g.fillStyle='#c9a68c';g.fillRect(0,0,512,512);
+  const g=stoneC.getContext('2d');g.fillStyle='#d8c3a8';g.fillRect(0,0,512,512);
   for(let i=0;i<9000;i++){g.fillStyle='rgba('+(120+R2()*90|0)+','+(85+R2()*60|0)+','+(60+R2()*45|0)+','+(.05+R2()*.14)+')';g.fillRect(R2()*512,R2()*512,2.4,2.4);}
   g.strokeStyle='rgba(105,78,60,.55)';g.lineWidth=2;
-  for(let y=0;y<=512;y+=64){g.beginPath();g.moveTo(0,y);g.lineTo(512,y);g.stroke();
-   for(let x=(y/64%2)*64;x<=512;x+=128){g.beginPath();g.moveTo(x,y);g.lineTo(x,y+64);g.stroke();}}
-  const stoneTex=new T.CanvasTexture(stoneC);stoneTex.wrapS=stoneTex.wrapT=T.RepeatWrapping;stoneTex.repeat.set(1.6,3);stoneTex.colorSpace=T.SRGBColorSpace;stoneTex.anisotropy=8;
+  for(let y=0;y<=512;y+=128){g.beginPath();g.moveTo(0,y);g.lineTo(512,y);g.stroke();
+   for(let x=(y/128%2)*128;x<=512;x+=256){g.beginPath();g.moveTo(x,y);g.lineTo(x,y+128);g.stroke();}}
+  const stoneTex=new T.CanvasTexture(stoneC);stoneTex.wrapS=stoneTex.wrapT=T.RepeatWrapping;stoneTex.repeat.set(.55,.55);stoneTex.colorSpace=T.SRGBColorSpace;stoneTex.anisotropy=8;
   const stone=new T.MeshStandardMaterial({map:stoneTex,roughness:.92});
   const stoneDark=new T.MeshStandardMaterial({map:stoneTex,color:0xbfae9d,roughness:.95});
   function quadGeo(pts){ // pts: 8 corners bottom4 top4 (x,y,z)
@@ -2105,42 +2105,99 @@ try{
    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();return geo;}
   const MX=9.41,MZ=72.77; // 碑心（地圖座標 x, y→three z）
-  // 高大錐形石碑：底寬5.6 深3.4，高19，頂寬1.5 深1.1，西面斜
-  const stele=new T.Mesh(quadGeo([
-   [MX-1.7,0,MZ-2.8],[MX+1.7,0,MZ-2.8],[MX+1.7,0,MZ+2.8],[MX-1.7,0,MZ+2.8],
-   [MX-.15,19,MZ-.75],[MX+.95,19,MZ-.75],[MX+.95,19,MZ+.75],[MX-.15,19,MZ+.75]]),stone);
+  // ===== 西門碑照原圖：南北向薄刃尖錐 + 左下大斜坡基座一體成型 =====
+  // 剖面（u=南北向，北為負；v=高度）：南側近垂直、北側長斜坡降到基座
+  const prof=new T.Shape();
+  prof.moveTo(4.4,0);            // 南底
+  prof.lineTo(3.1,10);           // 南緣微收
+  prof.lineTo(1.35,21.5);
+  prof.lineTo(.72,24.8);         // 尖頂
+  prof.lineTo(-.9,16.5);         // 北斜面
+  prof.lineTo(-3.6,8.6);         // 肩部
+  prof.lineTo(-8.8,4.9);         // 大斜坡基座
+  prof.lineTo(-13.2,3.6);
+  prof.lineTo(-13.2,0);          // 北端垂直落地
+  prof.closePath();
+  const steleGeo=new T.ExtrudeGeometry(prof,{depth:1.55,bevelEnabled:true,bevelThickness:.07,bevelSize:.07,bevelSegments:2});
+  steleGeo.rotateY(-Math.PI/2);  // 剖面→南北向，厚度→東西向
+  const stele=new T.Mesh(steleGeo,stone);
+  stele.position.set(MX+.78,0,MZ);
   stele.castShadow=stele.receiveShadow=true;s.add(stele);
-  const steleCap=new T.Mesh(new T.BoxGeometry(1.45,.38,1.95),stoneDark);
-  steleCap.position.set(MX+.4,19.15,MZ);steleCap.castShadow=true;s.add(steleCap);
-  for(const sz of[-1,1]){const rib=new T.Mesh(new T.BoxGeometry(3.55,18.6,.34),stoneDark);
-   rib.position.set(MX+.18,9.3,MZ+sz*2.02);rib.rotation.z=-Math.atan2(1.55,19)*.55;rib.castShadow=true;s.add(rib);}
-  // 左下斜坡基座（北側，照片左邊）：楔形石牆高5.2 向北斜降
-  const wedge=new T.Mesh(quadGeo([
-   [MX-1.7,0,MZ-9.6],[MX+1.7,0,MZ-9.6],[MX+1.7,0,MZ-2.2],[MX-1.7,0,MZ-2.2],
-   [MX-1.7,.25,MZ-9.6],[MX+1.7,.25,MZ-9.6],[MX+1.55,5.2,MZ-2.2],[MX-1.55,5.2,MZ-2.2]]),stoneDark);
-  wedge.castShadow=wedge.receiveShadow=true;s.add(wedge);
-  // 基座平台與花圃緣石
-  const plinth=new T.Mesh(new T.CylinderGeometry(1,1.06,.55,36),stoneDark);
-  plinth.scale.set(4.6,1,7.6);plinth.position.set(MX,.27,MZ-2.6);plinth.receiveShadow=true;s.add(plinth);
-  const soil=new T.Mesh(new T.CylinderGeometry(1,1,.18,36),new T.MeshStandardMaterial({color:0x4a5a34,roughness:1}));
-  soil.scale.set(4.25,1,7.25);soil.position.set(MX,.58,MZ-2.6);s.add(soil);
-  // 直書「逢甲大學」+ 小落款，貼西斜面
+  // 基座前花圃緣石與土壤（貼斜坡北端）
+  const plinth=new T.Mesh(new T.CylinderGeometry(1,1.06,.5,36),stoneDark);
+  plinth.scale.set(3.4,1,9.5);plinth.position.set(MX,.25,MZ-5.5);plinth.receiveShadow=true;s.add(plinth);
+  const soil=new T.Mesh(new T.CylinderGeometry(1,1,.16,36),new T.MeshStandardMaterial({color:0x4a5a34,roughness:1}));
+  soil.scale.set(3.1,1,9.1);soil.position.set(MX,.53,MZ-5.5);s.add(soil);
+  // 直書「逢甲大學」在碑面上半部靠南緣（原圖位置）+ 小落款
   const tc=document.createElement('canvas');tc.width=256;tc.height=1024;const tg=tc.getContext('2d');
-  tg.clearRect(0,0,256,1024);tg.translate(256,0);tg.scale(-1,1);tg.fillStyle='#3d2c1e';tg.textAlign='center';
-  tg.font='bold 168px "DFKai-SB","KaiTi",serif';
-  [...'逢甲大學'].forEach((ch,i)=>tg.fillText(ch,140,205+i*235));
-  tg.font='44px "DFKai-SB",serif';[...'張希哲題'].forEach((ch,i)=>tg.fillText(ch,42,560+i*62));
+  tg.clearRect(0,0,256,1024);tg.translate(256,0);tg.scale(-1,1);tg.fillStyle='#4a3826';tg.textAlign='center';
+  tg.font='bold 150px "DFKai-SB","KaiTi",serif';
+  [...'逢甲大學'].forEach((ch,i)=>tg.fillText(ch,138,190+i*228));
+  tg.font='42px "DFKai-SB",serif';[...'張希哲題'].forEach((ch,i)=>tg.fillText(ch,40,520+i*60));
   const ttex=new T.CanvasTexture(tc);ttex.colorSpace=T.SRGBColorSpace;ttex.anisotropy=8;
-  const letters=new T.Mesh(new T.PlaneGeometry(2.5,12.6),new T.MeshBasicMaterial({map:ttex,transparent:true,alphaTest:.3}));
-  const slope=Math.atan2(1.55,19); // 西面傾角
-  letters.position.set(MX-1.7+ (10.6/19)*1.55 -.06,10.6,MZ);
-  letters.rotation.y=-Math.PI/2;letters.rotateX(-slope);s.add(letters);
+  const letters=new T.Mesh(new T.PlaneGeometry(2.3,10.8),new T.MeshBasicMaterial({map:ttex,transparent:true,alphaTest:.3}));
+  letters.position.set(MX-.86,17.4,MZ+1.15);
+  letters.rotation.y=-Math.PI/2;s.add(letters);
+  // ===== 西門噴水池照原圖（碑東邊、忠勤樓南側）：橢圓池壁+藍水+三道玻璃磚牆 =====
+  (function(){
+   const FX=32,FZ=68.5,FRX=13.5,FRZ=6.4;
+   const wallM=new T.MeshStandardMaterial({color:0x8f8a80,roughness:.95});
+   const capM=new T.MeshStandardMaterial({color:0xbdb5a4,roughness:.9});
+   const shape=new T.Shape();shape.absellipse(0,0,FRX+.7,FRZ+.7,0,Math.PI*2);
+   const hole=new T.Path();hole.absellipse(0,0,FRX,FRZ,0,Math.PI*2,true);shape.holes.push(hole);
+   const wallGeo=new T.ExtrudeGeometry(shape,{depth:.85,bevelEnabled:true,bevelThickness:.06,bevelSize:.06,bevelSegments:2,curveSegments:72});
+   wallGeo.rotateX(-Math.PI/2);
+   const wall=new T.Mesh(wallGeo,wallM);wall.position.set(FX,.91,FZ);
+   wall.castShadow=wall.receiveShadow=true;s.add(wall);
+   const floor=new T.Mesh(new T.CylinderGeometry(1,1,.2,56),
+    new T.MeshStandardMaterial({color:0x2a7fa8,roughness:.8}));
+   floor.scale.set(FRX,1,FRZ);floor.position.set(FX,.14,FZ);s.add(floor);
+   const water=new T.Mesh(new T.CylinderGeometry(1,1,.13,56),
+    new T.MeshStandardMaterial({color:0x4fc3e8,transparent:true,opacity:.92,roughness:.15,metalness:.05}));
+   water.scale.set(FRX-.25,1,FRZ-.25);water.position.set(FX,.66,FZ);water.receiveShadow=true;s.add(water);
+   const od=new T.Object3D();
+   const coping=new T.InstancedMesh(new T.BoxGeometry(1.9,.26,1.05),capM,48);
+   for(let i=0;i<48;i++){const a=i/48*Math.PI*2;
+    od.position.set(FX+Math.cos(a)*(FRX+.35),1.02,FZ+Math.sin(a)*(FRZ+.35));
+    od.rotation.set(0,-a+Math.PI/2,0);od.updateMatrix();coping.setMatrixAt(i,od.matrix);}
+   od.rotation.set(0,0,0);coping.castShadow=coping.receiveShadow=true;s.add(coping);
+   // 三道玻璃磚牆：一塊一塊磚、厚0.48、高約2.3（原圖）
+   const bm=new T.MeshStandardMaterial({color:0xbfe3da,transparent:true,opacity:.8,roughness:.2});
+   const bm2=new T.MeshStandardMaterial({color:0xe2f2ec,transparent:true,opacity:.88,roughness:.16});
+   function gbWall(cx,cz,len,h,ry){
+    const cols=Math.round(len/.6),rows=Math.round(h/.4);
+    const i1=new T.InstancedMesh(new T.BoxGeometry(.54,.34,.48),bm,cols*rows);
+    const i2=new T.InstancedMesh(new T.BoxGeometry(.54,.34,.48),bm2,cols*rows);
+    let n1=0,n2=0;const cos=Math.cos(ry),sin=Math.sin(ry);
+    for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+     const lx=-len/2+(c+.5)*.6+(r%2?.15:0);
+     od.position.set(cx+lx*cos,.78+r*.4,cz-lx*sin);od.rotation.set(0,ry,0);od.updateMatrix();
+     if((r+c)%3===0)i2.setMatrixAt(n2++,od.matrix);else i1.setMatrixAt(n1++,od.matrix);}
+    i1.count=n1;i2.count=n2;od.rotation.set(0,0,0);
+    i1.castShadow=i2.castShadow=true;s.add(i1,i2);
+    const cap=new T.Mesh(new T.BoxGeometry(len+.25,.18,.7),capM);
+    cap.position.set(cx,.78+rows*.4+.08,cz);cap.rotation.y=ry;cap.castShadow=true;s.add(cap);}
+   gbWall(FX-6.5,FZ-.8,7.8,2.3,.22);
+   gbWall(FX+.8,FZ+1.4,6.4,2.5,-.12);
+   gbWall(FX+7.2,FZ-1.6,4.6,2.0,.38);
+   // 東半部小噴泉頭（原圖水面小噴點）+ 低弧水柱
+   const jetM=new T.MeshStandardMaterial({color:0xe6f6fb,transparent:true,opacity:.7,roughness:.1});
+   const foamM=new T.MeshBasicMaterial({color:0xf6fdfe,transparent:true,opacity:.9});
+   for(let k=0;k<6;k++){const jx=FX+3.5+k*1.7,jz=FZ+((k%3)-1)*2.1;
+    const nz=new T.Mesh(new T.CylinderGeometry(.09,.14,.34,8),
+     new T.MeshStandardMaterial({color:0x46545c,roughness:.5,metalness:.4}));
+    nz.position.set(jx,.82,jz);s.add(nz);
+    const jet=new T.Mesh(new T.CylinderGeometry(.05,.11,1.25,8),jetM);
+    jet.position.set(jx,1.55,jz);s.add(jet);
+    const foam=new T.Mesh(new T.TorusGeometry(.42,.09,8,18),foamM);
+    foam.rotation.x=Math.PI/2;foam.position.set(jx,.76,jz);s.add(foam);}
+  })();
   // 灌木環 + 小松（照片基座前）
   const shrubM=new T.MeshStandardMaterial({color:0x3f6b2e,roughness:1,flatShading:true});
   const shrubM2=new T.MeshStandardMaterial({color:0x557f36,roughness:1,flatShading:true});
   for(let i=0;i<26;i++){const a=i/26*Math.PI*2;
    const sh=new T.Mesh(new T.IcosahedronGeometry(.55+R2()*.4,1),i%2?shrubM:shrubM2);
-   sh.position.set(MX+Math.cos(a)*3.9,.95,MZ-2.6+Math.sin(a)*6.7);sh.scale.y=.72;sh.castShadow=true;s.add(sh);}
+   sh.position.set(MX+Math.cos(a)*3.2,.85,MZ-5.5+Math.sin(a)*9.0);sh.scale.y=.72;sh.castShadow=true;s.add(sh);}
   const pineTrunk=new T.Mesh(new T.CylinderGeometry(.09,.14,1.5,7),new T.MeshStandardMaterial({color:0x5a4632,roughness:1}));
   pineTrunk.position.set(MX-2.6,1.2,MZ-4.6);pineTrunk.rotation.z=.18;s.add(pineTrunk);
   for(let i=0;i<5;i++){const pad=new T.Mesh(new T.IcosahedronGeometry(.85-i*.1,1),shrubM);
