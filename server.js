@@ -250,10 +250,17 @@ const norm = n => String(n || '').trim().toLowerCase() || '玩家1';
    客端已領清單（local.credits / profile credits）送回核對：雲端部署清空後
    帶已領清單登入只登記不重加；換裝置第一次登入照樣領得到。 */
 const CREDIT_DEFS=[{id:'credit-fengjia-20261224-1m',name:'逢甲夜市',amount:1016500,
-  label:'🎁 主管感謝測試，充值 $1,000,000 並補回差額 $16,500'}];
+  label:'🎁 主管感謝測試，充值 $1,000,000 並補回差額 $16,500'},
+ // v2.9.30 玩家2錢不見補回：雲端清空佔位$50,000蓋掉真紀錄，補到$850,000。
+ // target=補到這個金額為止：已被其他裝置修復到$850,000就不再加，避免重複補兩次。
+ {id:'credit-player2-20261224-restore',name:'玩家2',amount:800000,target:850000,
+  label:'🎁 主管補回：你的錢包恢復成 $850,000'}];
 const creditsFor=name=>CREDIT_DEFS.filter(c=>norm(c.name)===norm(name));
 const creditIds=list=>Array.isArray(list)?list.map(x=>typeof x==='string'?x:(x&&x.id)).filter(Boolean):[];
-function grantRecord(c){return {id:c.id,amount:c.amount,label:c.label,ts:Date.now()}}
+function grantRecord(c,amount){return {id:c.id,amount:amount==null?c.amount:amount,
+  target:c.target||undefined,label:c.label,ts:Date.now()}}
+// target 型補回只補到目標金額；一般充值照金額加
+function creditAdd(c,balance){return c.target?Math.max(0,Math.min(c.amount,c.target-Math.round(balance))):c.amount}
 const isPlaceholder = pl => pl && Math.round(pl.balance) === 50000 && !pl.stats;
 function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   if (!p || !p.name || typeof p.balance !== 'number' || !isFinite(p.balance)) return 'bad';
@@ -267,7 +274,7 @@ function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   const credits=Array.isArray(old&&old.credits)?old.credits.slice():[];
   creditsFor(p.name).forEach(c=>{
     const serverClaimed=credits.some(g=>g.id===c.id);
-    if(serverClaimed&&!incomingCredits.includes(c.id))balance+=c.amount;
+    if(serverClaimed&&!incomingCredits.includes(c.id))balance+=creditAdd(c,balance); // v2.9.30 target型只補到目標，舊裝置上傳不重複加
     if(incomingCredits.includes(c.id)&&!serverClaimed)credits.push(grantRecord(c));
   });
   // v2.9.9 $50,000無紀錄佔位不准蓋掉已有真紀錄的錢包（雲端清空重建的佔位最常見）
@@ -384,7 +391,71 @@ const server = http.createServer(async (req, res) => {
   // ---- API ----
   if (p === '/api/leaderboard') {
     const players = publicPlayers().sort((a, b) => b.balance - a.balance);
-    return sendJson(res, { ok: true, players, updatedAt: Date.now() });
+    // v2.9.30 所有裝置同一份排行榜：雲端時間(算AI同一桶)+主管倍率+AI對戰帳本都以雲端為準
+    return sendJson(res, { ok: true, players, updatedAt: Date.now(), serverTime: Date.now(),
+      payoutRates: db.payoutRates||null, aiVsEvents: (db.aiVsEvents||[]).slice(-2000) });
+  }
+  if (p === '/api/repair-real' && req.method === 'POST') { // v2.9.30 本機真紀錄補傳修復雲端
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const requester = String(body.requester || '').trim().slice(0, 24);
+    if (!name || typeof body.balance !== 'number' || !isFinite(body.balance))
+      return sendJson(res, { ok:false, error:'bad' }, 400);
+    // 要有登入身分（自己或任何已登入真人，爸爸手機可幫兒子/朋友補傳）
+    const reqRec = db.players[norm(requester)];
+    if (!requester || (reqRec && reqRec.pwHash && !tokenOk(requester, body.authToken)))
+      return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    if (isPlaceholder({balance:body.balance, stats:body.stats||null}))
+      return sendJson(res, { ok:false, error:'placeholder-incoming' }, 400); // 佔位不准修復別人
+    const k = norm(name), old = db.players[k];
+    if (old && !isPlaceholder(old)) // 雲端已有真紀錄：不覆蓋（防舊快取蓋掉別人新金額）
+      return sendJson(res, { ok:true, repaired:false, reason:'cloud-real', player:publicPlayer(old) });
+    const incomingCredits = creditIds(body.credits);
+    let balance = Math.max(0, Math.round(body.balance));
+    const credits = Array.isArray(old && old.credits) ? old.credits.slice() : [];
+    creditsFor(name).forEach(c=>{
+      const serverClaimed = credits.some(g=>g.id===c.id);
+      if (serverClaimed && !incomingCredits.includes(c.id)) balance += creditAdd(c, balance);
+      if (incomingCredits.includes(c.id) && !serverClaimed) credits.push(grantRecord(c));
+    });
+    db.players[k] = { name, skin: body.skin || (old && old.skin) || 'jj',
+      balance, stats: body.stats || null, ts: Math.max(Date.now(), body.ts || 0), credits,
+      stockFavs:(old&&old.stockFavs)||[], stockFavsAt:(old&&old.stockFavsAt)||0,
+      stockPhone:!!(old&&old.stockPhone), stockPhoneAt:(old&&old.stockPhoneAt)||0,
+      pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined };
+    saveDb(); broadcast();
+    return sendJson(res, { ok:true, repaired:true, player:publicPlayer(db.players[k]) });
+  }
+  if (p === '/api/payout-rates' && req.method === 'POST') { // v2.9.30 主管倍率雲端同步，AI金額各裝置一致
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const rec = db.players[norm(name)];
+    if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
+      return sendJson(res, { ok:false, error:'forbidden' }, 403);
+    const clamp=v=>Math.max(0.5,Math.min(1.5,Number(v)||1));
+    db.payoutRates = { slot:clamp(body.slot), mari:clamp(body.mari), ts:Date.now() };
+    saveDb(); broadcast();
+    return sendJson(res, { ok:true, payoutRates:db.payoutRates });
+  }
+  if (p === '/api/ai-vs' && req.method === 'POST') { // v2.9.30 真人對AI帳本雲端合併(id去重)，AI金額各裝置一致
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 24);
+    const rec = db.players[norm(name)];
+    if (!name || (rec && rec.pwHash && !tokenOk(name, body.authToken)))
+      return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    if (!Array.isArray(db.aiVsEvents)) db.aiVsEvents = [];
+    const seen = new Set(db.aiVsEvents.map(e=>e.id));
+    let added = 0;
+    (Array.isArray(body.events) ? body.events : []).slice(0, 500).forEach(e=>{
+      if (!e || !e.id || seen.has(String(e.id)) || !e.aiName) return;
+      db.aiVsEvents.push({ id:String(e.id).slice(0,120), aiName:String(e.aiName).slice(0,24),
+        game:String(e.game||'').slice(0,24), delta:Math.round(Number(e.delta)||0),
+        won:e.won===true?true:(e.won===false?false:null), t:Number(e.t)||Date.now() });
+      seen.add(String(e.id)); added++;
+    });
+    if (db.aiVsEvents.length > 5000) db.aiVsEvents = db.aiVsEvents.slice(-5000);
+    if (added) { saveDb(); broadcast(); }
+    return sendJson(res, { ok:true, added, aiVsEvents: db.aiVsEvents.slice(-2000) });
   }
   if (p === '/api/auth' && req.method === 'POST') { // v2.9.5 登入/第一次設密碼
     const body = await readBody(req);
@@ -428,11 +499,12 @@ const server = http.createServer(async (req, res) => {
       if(clientCredits.includes(c.id)){
         if(!serverClaimed){rec.credits.push(grantRecord(c));saveDb()}
       }else if(serverClaimed){
-        creditsAlready.push(grantRecord(c));
+        creditsAlready.push(rec.credits.find(g=>g.id===c.id)||grantRecord(c));
       }else{
-        rec.balance=Math.max(0,Math.round(rec.balance))+c.amount;
-        rec.credits.push(grantRecord(c));rec.ts=Date.now();
-        creditsGranted.push(grantRecord(c));saveDb();broadcast();
+        const add=creditAdd(c,rec.balance); // v2.9.30 已修復到目標就加0，不重複補
+        rec.balance=Math.max(0,Math.round(rec.balance))+add;
+        rec.credits.push(grantRecord(c,add));rec.ts=Date.now();
+        creditsGranted.push(grantRecord(c,add));saveDb();broadcast();
       }});
     return sendJson(res, { ok:true, token:makeToken(name, rec),
       player:publicPlayer(rec), isNew, justSet, creditsGranted, creditsAlready });
@@ -554,7 +626,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.25' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.30' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {

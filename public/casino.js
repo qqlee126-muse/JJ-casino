@@ -39,8 +39,12 @@ function applyCreditGrants(grants,addToLocal,delayToast){ // 回傳實際套用�
  let applied=0;
  grants.forEach(g=>{if(!g||!g.id||wallet.credits.includes(g.id))return;
   wallet.credits.push(g.id);applied++;
-  if(addToLocal)wallet.balance+=Math.round(g.amount||0);
-  if(delayToast)setTimeout(()=>showCreditToast(g),delayToast);else showCreditToast(g);});
+  // v2.9.30 target型補回只補到目標金額，已修復到目標不重複加、不跳0元提示
+  let add=Math.round(g.amount||0);
+  if(g.target)add=Math.max(0,Math.min(add,g.target-Math.round(wallet.balance)));
+  if(addToLocal)wallet.balance+=add;
+  if(add>0){const gg=Object.assign({},g,{amount:add});
+   if(delayToast)setTimeout(()=>showCreditToast(gg),delayToast);else showCreditToast(gg)}});
  if(applied){wallet.welcomed=true;saveWallet();updateWalletHUD()}
  return applied}
 window.__applyCreditGrants=applyCreditGrants;
@@ -372,8 +376,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2929'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2929'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2930'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2930'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -1778,7 +1782,11 @@ function showMgrPw(plan){
  const pw=$('mgrPw');if(pw)pw.focus();
  const tryApply=p=>{
   if(!pw||pw.value!=='1213'){$('mgrPwMsg').textContent='❌ 密碼錯誤，沒有調整。';sfx('click');return}
-  payoutRates={slot:p.slot,mari:p.mari};savePayoutRates();mgrAskAdjust=false;mgrPendingPlan=null;
+   payoutRates={slot:p.slot,mari:p.mari};savePayoutRates();_aiSimCache=null;
+   try{const _b=cloudBase();if(_b)fetch(_b+'/api/payout-rates',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({name:curName,
+     authToken:authToken||undefined,slot:p.slot,mari:p.mari})}).catch(()=>{})}catch(e){}
+   mgrAskAdjust=false;mgrPendingPlan=null;
   mgrSay('調整好了，老闆！現在拉霸賠付 <b>'+payoutPct('slot')+'</b>、小瑪莉賠付 <b>'+payoutPct('mari')+'</b>，馬上生效，客人跟 AI 都照新倍率算。');
   openManager();
  };
@@ -3118,6 +3126,9 @@ async function fetchHostProfiles(){
 /* v2.9.0 雲端排行榜同步：固定網址(Render)當主機，App/iPad/朋友網址同一張榜。
    網址可在排行榜下方設定，存本機；用雲端網址開遊戲時自動用該網址。離線就照本機玩，連上自動補傳。 */
 let cloudProfilesCache=[],cloudOnline=false,cloudTimer=null;
+let cloudTimeOffset=0; // v2.9.30 雲端時間為準算AI，裝置時鐘不同排行榜也一致
+function cloudNow(){return Date.now()+cloudTimeOffset}
+let cloudAiVsEvents=[];const _repairTried={};
 function cloudBase(){
  try{const u=(localStorage.getItem('casinoCloudUrl')||'').trim().replace(/\/+$/,'');
   if(u)return u;}catch(e){}
@@ -3134,6 +3145,13 @@ async function cloudSyncNow(force){
   const r=await(await fetch(base+'/api/leaderboard')).json();
   if(!r||!r.ok||!Array.isArray(r.players))throw new Error('bad');
   cloudProfilesCache=r.players;cloudOnline=true;
+  if(r.serverTime)cloudTimeOffset=r.serverTime-Date.now(); // v2.9.30 AI同一桶
+  if(r.payoutRates&&(r.payoutRates.slot!==payoutRates.slot||r.payoutRates.mari!==payoutRates.mari)){
+   payoutRates={slot:r.payoutRates.slot,mari:r.payoutRates.mari};savePayoutRates();
+   _aiSimCache=null;if(typeof drawBoardSign==='function')drawBoardSign._cache=null} // 主管倍率雲端為準
+  if(Array.isArray(r.aiVsEvents))cloudAiVsEvents=r.aiVsEvents;
+  repairKnownRealsToCloud(base,r.players); // v2.9.30 本機有別人真紀錄、雲端缺/佔位就補傳修復
+  uploadAiVsEvents(base);
   if(nameConfirmed||force){
    let mine=r.players.find(e=>normName(e.name||'')===normName(curName))||null;
    // v2.9.10 雲端已發充值、本機還沒領：本機真錢包補加；新錢包採雲端金額只記已領
@@ -3159,7 +3177,11 @@ async function cloudSyncNow(force){
       const e2=cloudProfilesCache.find(x=>normName(x.name||'')===normName(curName));
       if(e2&&ca.player){e2.balance=ca.player.balance;e2.credits=ca.player.credits;e2.ts=ca.player.ts}
       else if(ca.player)cloudProfilesCache.push(ca.player);}}}
-   const decision=force&&hasRealWallet(wallet)&&(!mine||isPlaceholderWallet(mine.balance,mine.stats))
+   // v2.9.30 雲端已補回到目標、自己還沒領：採雲端金額，不准用佔位金額上傳蓋掉
+   const _targetGrant=mine&&Array.isArray(mine.credits)?mine.credits.find(g=>g&&g.target
+     &&!walletCreditIds(wallet).includes(g.id)&&wallet.balance<g.target&&mine.balance>=g.target):null;
+   const decision=_targetGrant?'adopt'
+     :force&&hasRealWallet(wallet)&&(!mine||isPlaceholderWallet(mine.balance,mine.stats))
      ?'upload':mergeWalletDecision(wallet,mine);
    if(mine&&mine.stockPhone&&!wallet.stockPhone){wallet.stockPhone=true;wallet.stockPhoneAt=mine.stockPhoneAt||Date.now();
     try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){} updateStockPhoneBtn()}
@@ -3169,6 +3191,8 @@ async function cloudSyncNow(force){
    if(decision==='adopt'&&mine){ // 別台真的較新才帶回來
     wallet.balance=mine.balance;if(mine.skin)wallet.skin=mine.skin;
     if(mine.stats)wallet.stats=mine.stats;
+    if(Array.isArray(mine.credits))wallet.credits=[...new Set([...walletCreditIds(wallet),
+     ...mine.credits.map(g=>g&&g.id).filter(Boolean)])];
     wallet.welcomed=true;wallet.updatedAt=mine.ts||Date.now();
     markWalletSynced();updateWalletHUD();
    }else if(decision==='upload'){
@@ -3200,6 +3224,52 @@ async function cloudSyncNow(force){
    if(typeof drawBoardSign==='function')drawBoardSign._cache=null}
  }catch(e){cloudOnline=false}
  _cloudSyncing=false;
+}
+/* v2.9.30 真人紀錄補傳修復：任一裝置快取(knownReals/主機紀錄/本機profiles)有真紀錄，
+   雲端缺人或只剩$50,000佔位，就自動補傳；雲端已有真紀錄伺服器不覆蓋。 */
+async function repairKnownRealsToCloud(base,cloudPlayers){
+ try{
+  if(!nameConfirmed)return;
+  const cloudBy={};(cloudPlayers||[]).forEach(e=>cloudBy[normName(e.name||'')]=e);
+  const cand={};
+  const consider=(name,skin,balance,stats,ts,credits)=>{
+   if(!name||typeof balance!=='number'||normName(name)===normName(curName))return;
+   if(isPlaceholderWallet(balance,stats))return; // 佔位不修復別人
+   const k=normName(name),old=cand[k];
+   if(!old||(ts||0)>=(old.ts||0))cand[k]={name,skin:skin||'jj',balance:Math.round(balance),
+    stats:stats||null,ts:ts||0,credits:credits||[]}};
+  Object.values(knownReals||{}).forEach(e=>e&&consider(e.name,e.skin,e.balance,e.stats,e.ts));
+  (hostProfilesCache||[]).forEach(e=>consider(e.profileName||(e.players&&e.players[0]),
+   e.skin,e.balance,e.stats,e.ts,e.credits));
+  Object.keys(profiles||{}).forEach(k=>{const p=profiles[k];
+   if(p)consider(p.name||k,p.skin,p.balance,p.stats,p.updatedAt,walletCreditIds(p))});
+  for(const k of Object.keys(cand)){
+   const c=cand[k],cloud=cloudBy[k];
+   if(cloud&&!isPlaceholderWallet(cloud.balance,cloud.stats))continue; // 雲端真紀錄不動
+   if(Date.now()-(_repairTried[k]||0)<30000)continue;_repairTried[k]=Date.now();
+   const resp=await fetch(base+'/api/repair-real',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:c.name,skin:c.skin,balance:c.balance,stats:c.stats,ts:c.ts,
+     credits:c.credits,requester:curName,authToken:authToken||undefined})});
+   const j=await resp.json().catch(()=>null);
+   if(j&&j.ok&&j.player){const i=cloudProfilesCache.findIndex(e=>normName(e.name||'')===k);
+    if(i>=0)cloudProfilesCache[i]=j.player;else cloudProfilesCache.push(j.player);
+    if(typeof drawBoardSign==='function')drawBoardSign._cache=null}
+  }
+ }catch(e){}
+}
+let _aiVsUploadAt=0;
+async function uploadAiVsEvents(base){ // v2.9.30 本機AI對戰事件上傳雲端合併(id去重)
+ try{
+  if(!nameConfirmed||Date.now()-_aiVsUploadAt<15000)return;_aiVsUploadAt=Date.now();
+  const evs=aiVsEventsLoad();if(!evs.length)return;
+  const cloudIds=new Set((cloudAiVsEvents||[]).map(e=>e.id));
+  const fresh=evs.filter(e=>!cloudIds.has(e.id));if(!fresh.length)return;
+  const resp=await fetch(base+'/api/ai-vs',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({name:curName,authToken:authToken||undefined,events:fresh.slice(0,500)})});
+  const j=await resp.json().catch(()=>null);
+  if(j&&j.ok&&Array.isArray(j.aiVsEvents))cloudAiVsEvents=j.aiVsEvents;
+ }catch(e){}
 }
 function cloudStart(){if(cloudTimer)return;cloudSyncNow(false);fetchHostProfiles();
  cloudTimer=setInterval(()=>{cloudSyncNow(false);fetchHostProfiles()},5000)} // 每5秒即時同步排行榜＋iPad真人（看板預覽也要看到玩家2）
@@ -3300,8 +3370,27 @@ function drawAiOpponents(n){const pool=AI_ACCOUNTS.slice();
  for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
  return pool.slice(0,n).map(a=>({name:a.name,skin:a.skin}))}
 window.__drawAiOpponents=drawAiOpponents;
+function aiVsEventsLoad(){try{return JSON.parse(localStorage.getItem('casinoAiVsEventsV1')||'[]')||[]}catch(e){return[]}}
+function aiVsEventsSave(evs){try{localStorage.setItem('casinoAiVsEventsV1',
+ JSON.stringify(evs.slice(-2000)))}catch(e){}}
+(function migrateAiVsLegacy(){ // 舊本機聚合帳本轉事件上傳雲端，只做一次，各裝置才一致
+ try{if(localStorage.getItem('casinoAiVsMigrated2930')==='1')return;
+  const led=aiVsLoad(),evs=aiVsEventsLoad();let dev='';
+  try{dev=localStorage.getItem('boardPid')||'dev'}catch(e){dev='dev'}
+  Object.keys(led).forEach(name=>{const e=led[name];if(!e||!e.games)return;
+   Object.keys(e.games).forEach(game=>{const g=e.games[game];
+    if(g&&g.net)evs.push({id:'legacy-'+dev+'-'+name+'-'+game,aiName:name,game,
+     delta:Math.round(g.net),won:null,t:Date.now(),n:g.n||0,w:g.w||0,l:g.l||0,d:g.d||0})})});
+  aiVsEventsSave(evs);localStorage.setItem('casinoAiVsMigrated2930','1')}catch(e){}})();
 function recordAiResults(list){ // [{name,game,delta,won:true/false/null和}]
  if(!list||!list.length)return;
+ try{const evs=aiVsEventsLoad();
+  list.forEach(r=>{if(!r||!r.name||!AI_NAMES.includes(r.name))return;
+   evs.push({id:'aivs-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10),
+    aiName:r.name,game:r.game,delta:Math.round(r.delta||0),
+    won:r.won===true?true:(r.won===false?false:null),t:Date.now()})});
+  aiVsEventsSave(evs);_aiVsUploadAt=0;
+  const base=cloudBase();if(base)uploadAiVsEvents(base);}catch(e){}
  try{const led=aiVsLoad(),dk=dayKey(Date.now());
   list.forEach(r=>{if(!r||!r.name||!AI_NAMES.includes(r.name))return;
    const e=led[r.name]||(led[r.name]={delta:0,games:{},days:{},recent:[]});
@@ -3315,7 +3404,24 @@ function recordAiResults(list){ // [{name,game,delta,won:true/false/null和}]
   localStorage.setItem('casinoAiVsV1',JSON.stringify(led));
  }catch(e){}}
 window.__recordAiResults=recordAiResults;
-function mergeAiVs(accounts){const led=aiVsLoad(),mon=dayKey(mondayOf(new Date()).getTime()),today=dayKey(Date.now());
+function mergeAiVs(accounts){ // v2.9.30 照事件合併(本機+雲端去重)，所有裝置AI金額一致
+ const mon=dayKey(mondayOf(new Date()).getTime()),today=dayKey(Date.now());
+ const byId={};[...aiVsEventsLoad(),...(cloudAiVsEvents||[])].forEach(e=>{
+  if(e&&e.id&&e.aiName)byId[e.id]=e});
+ const led={};
+ Object.values(byId).forEach(e=>{const a=led[e.aiName]||(led[e.aiName]=
+   {delta:0,games:{},days:{},dayGames:{},recent:[]});
+  const d=Math.round(e.delta||0);a.delta+=d;
+  const dk=dayKey(e.t||Date.now());
+  const g=a.games[e.game]||(a.games[e.game]={n:0,w:0,l:0,d:0,net:0});
+  const n=e.n||1;g.n+=n;g.net+=d;
+  if(e.w!=null||e.l!=null||e.d!=null){g.w+=e.w||0;g.l+=e.l||0;g.d+=e.d||0}
+  else if(e.won===true)g.w++;else if(e.won===false)g.l++;else g.d++;
+  a.days[dk]=(a.days[dk]||0)+n;
+  const dg=a.dayGames[dk]||(a.dayGames[dk]={});
+  const de=dg[e.game]||(dg[e.game]={n:0,net:0});de.n+=n;de.net+=d;
+  a.recent.push({t:e.t||0,game:e.game,delta:d})});
+ Object.values(led).forEach(a=>{a.recent.sort((x,y)=>y.t-x.t);a.recent=a.recent.slice(0,6)});
  accounts.forEach(a=>{const e=led[a.name];if(!e)return;
   a.balance=Math.max(0,a.balance+(e.delta||0));
   const st=a.stats;st.games=st.games||{};
@@ -3331,7 +3437,7 @@ function mergeAiVs(accounts){const led=aiVsLoad(),mon=dayKey(mondayOf(new Date()
   st.recent=(e.recent||[]).concat(st.recent||[]).sort((x,y)=>y.t-x.t).slice(0,6)});
  return accounts}
 function leaderboardData(){ // 現在排名：AI金額＋上週獎金（已入帳顯示）、真人即時金額
- const now=Date.now(),sim=aiSimAt(now,true),win=weeklyWinners();
+ const now=cloudNow(),sim=aiSimAt(now,true),win=weeklyWinners(); // v2.9.30 雲端時間算AI
  mergeAiVs(sim.accounts); // 真人對戰勝負金額疊進AI帳本
  const prizeByName={};
  win.top.concat(win.last?[win.last]:[]).forEach(p=>{if(p.ai)prizeByName[p.name]=(prizeByName[p.name]||0)+p.prize});
@@ -4106,8 +4212,10 @@ function nameEntry(mode){
    wallet.balance=ca.player.balance; // 換裝置登入：雲端金額帶回來
    if(ca.player.skin)wallet.skin=ca.player.skin;
    if(ca.player.stats)wallet.stats=ca.player.stats;}
-  else if(_creditGrants.length&&ca&&ca.player&&!hasRealWallet(wallet)
-     &&!isPlaceholderWallet(ca.player.balance,ca.player.stats)){
+  else if(ca&&ca.player&&!isPlaceholderWallet(ca.player.balance,ca.player.stats)
+     &&((_creditGrants.length&&!hasRealWallet(wallet))
+      ||(Math.round(wallet.balance)===50000&&!wallet.stats&&ca.player.balance>50000)
+      ||_creditGrants.some(g=>g&&g.target&&ca.player.balance>=g.target&&wallet.balance<g.target))){
    wallet.balance=ca.player.balance; // 本機是新錢包：採雲端已含充值金額，不再加一次
    if(ca.player.skin)wallet.skin=ca.player.skin;
    if(ca.player.stats)wallet.stats=ca.player.stats;}
