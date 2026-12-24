@@ -1996,7 +1996,7 @@ window.NO_PANO = true // Google 街景 iframe 在發布的網頁裡會被擋
 const LD = JSON.parse(document.getElementById('layer-data').textContent)
 const GREY = new T.Color('#d6d5cf')
 const SKIP = new Set(['leaf', 'bark', 'glass', 'bulb']) // windows and trees keep their own colours
-let layer = LD.layers[0] || null, year = layer ? layer.default_year : null
+let layer = null, year = null
 
 const css = document.createElement('style')
 css.textContent = `
