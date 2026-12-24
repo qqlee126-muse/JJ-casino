@@ -2213,31 +2213,63 @@ try{
   for(const [cx,cz] of [[3.2,79.5],[6.5,80.6],[10,81.4],[13.5,82]]){
    const cone=new T.Mesh(new T.ConeGeometry(.32,.85,12),coneM);cone.position.set(cx,.45,cz);cone.castShadow=true;s.add(cone);
    const band=new T.Mesh(new T.CylinderGeometry(.21,.25,.18,12),zebraW);band.position.set(cx,.48,cz);s.add(band);}
-  // ===== 警衛室：米色弧形立面 + 深挑簷雨棚 + 玻璃帶 =====
+  // ===== 警衛室照原圖：圓筒石材牆 + 弧形玻璃窗 + 平頂（門口右邊/南側）=====
   const beige=new T.MeshStandardMaterial({color:0xd9c3a5,roughness:.88});
   const beige2=new T.MeshStandardMaterial({color:0xcbb28f,roughness:.9});
-  const glassM=new T.MeshStandardMaterial({color:0x2e444c,roughness:.25,metalness:.35});
-  const GX=9.45,GZ=85.3;
-  // 弧形玻璃牆（面向西/西北）
-  const arcGlass=new T.Mesh(new T.CylinderGeometry(6.4,6.4,2.5,28,1,true,Math.PI*.62,Math.PI*.78),
-   new T.MeshStandardMaterial({color:0x334e57,roughness:.2,metalness:.3,side:T.DoubleSide}));
-  arcGlass.position.set(GX+2.2,1.75,GZ);s.add(arcGlass);
-  // 弧形米色牆裙與柱
-  const arcBase=new T.Mesh(new T.CylinderGeometry(6.45,6.5,.65,28,1,false,Math.PI*.62,Math.PI*.78),beige2);
-  arcBase.position.set(GX+2.2,.33,GZ);arcBase.castShadow=true;s.add(arcBase);
-  for(let i=0;i<=6;i++){const a=Math.PI*.62+i*(Math.PI*.78/6);
-   const pil=new T.Mesh(new T.BoxGeometry(.34,3.9,.34),beige);
-   pil.position.set(GX+2.2+Math.sin(a)*6.45,1.95,GZ+Math.cos(a)*6.45);pil.castShadow=true;s.add(pil);}
-  // 雨棚：大平板 + 弧形前緣，蓋住舊灰屋頂
-  const canopy=new T.Mesh(new T.BoxGeometry(13.5,.42,11.5),beige);
-  canopy.position.set(GX-.6,4.35,GZ);canopy.castShadow=canopy.receiveShadow=true;s.add(canopy);
-  const canopyEdge=new T.Mesh(new T.CylinderGeometry(5.75,5.75,.42,28,1,false,Math.PI*.5,Math.PI),beige);
-  canopyEdge.position.set(GX-7.35,4.35,GZ);canopyEdge.castShadow=true;s.add(canopyEdge);
-  const canopyTrim=new T.Mesh(new T.BoxGeometry(13.7,.16,11.7),beige2);
-  canopyTrim.position.set(GX-.6,4.08,GZ);s.add(canopyTrim);
-  // 崗亭內燈光感（玻璃後暖光面）
-  const glow=new T.Mesh(new T.PlaneGeometry(7.5,2.1),new T.MeshBasicMaterial({color:0xffe3ae}));
-  glow.position.set(GX-1.2,1.8,GZ);glow.rotation.y=-Math.PI/2;s.add(glow);
+  const GX=9.45,GZ=86.5;
+  // 圓筒石材主體（石磚紋同碑）
+  const guardBody=new T.Mesh(new T.CylinderGeometry(5.6,5.85,4.3,36),stone);
+  guardBody.position.set(GX,2.15,GZ);guardBody.castShadow=guardBody.receiveShadow=true;s.add(guardBody);
+  // 平頂圓盤 + 女兒牆
+  const guardRoof=new T.Mesh(new T.CylinderGeometry(5.95,5.95,.42,36),stoneDark);
+  guardRoof.position.set(GX,4.52,GZ);guardRoof.castShadow=true;s.add(guardRoof);
+  const guardParapet=new T.Mesh(new T.CylinderGeometry(5.78,5.78,.55,36,1,true),
+   new T.MeshStandardMaterial({map:stoneTex,roughness:.95,side:T.DoubleSide}));
+  guardParapet.position.set(GX,4.95,GZ);s.add(guardParapet);
+  const guardRoofTop=new T.Mesh(new T.CylinderGeometry(5.78,5.78,.14,36),beige2);
+  guardRoofTop.position.set(GX,5.22,GZ);s.add(guardRoofTop);
+  // 弧形玻璃窗帶（面向西/西北門口，上下石材帶）
+  const glassBand=new T.Mesh(new T.CylinderGeometry(5.68,5.68,1.85,36,1,true,Math.PI*.58,Math.PI*.92),
+   new T.MeshStandardMaterial({color:0x2c424c,roughness:.16,metalness:.4,side:T.DoubleSide}));
+  glassBand.position.set(GX,2.45,GZ);s.add(glassBand);
+  for(let i=0;i<=8;i++){const a=Math.PI*.58+i*(Math.PI*.92/8);
+   const mull=new T.Mesh(new T.BoxGeometry(.14,1.9,.14),beige2);
+   mull.position.set(GX+Math.sin(a)*5.7,2.45,GZ+Math.cos(a)*5.7);s.add(mull);}
+  const sill=new T.Mesh(new T.CylinderGeometry(5.82,5.9,.34,36,1,false,Math.PI*.55,Math.PI*.98),stoneDark);
+  sill.position.set(GX,1.42,GZ);s.add(sill);
+  // 南側小窗 + 門
+  const winS=new T.Mesh(new T.BoxGeometry(1.25,1.7,.16),
+   new T.MeshStandardMaterial({color:0x33454e,roughness:.2,metalness:.35}));
+  winS.position.set(GX+2.6,2.5,GZ+5.05);winS.rotation.y=.48;s.add(winS);
+  const doorS=new T.Mesh(new T.BoxGeometry(1.15,2.5,.16),beige2);
+  doorS.position.set(GX+5.15,1.25,GZ+2.2);doorS.rotation.y=Math.PI/2-.42;s.add(doorS);
+  // 基座平台
+  const guardBase=new T.Mesh(new T.CylinderGeometry(6.5,6.8,.32,36),stoneDark);
+  guardBase.position.set(GX,.16,GZ);guardBase.receiveShadow=true;s.add(guardBase);
+  // ===== 中間大門：入口雨棚（警衛室北邊、噴水池南邊）=====
+  const gateSlab=new T.Mesh(new T.BoxGeometry(17,.55,7.6),beige);
+  gateSlab.position.set(19,4.85,80.5);gateSlab.castShadow=gateSlab.receiveShadow=true;s.add(gateSlab);
+  const gateTrim=new T.Mesh(new T.BoxGeometry(17.3,.2,7.9),beige2);
+  gateTrim.position.set(19,4.52,80.5);s.add(gateTrim);
+  for(const [cx,cz] of [[12,77.6],[12,83.4],[19,77.6],[19,83.4],[26,77.6],[26,83.4]]){
+   const col=new T.Mesh(new T.CylinderGeometry(.3,.36,4.55,12),beige);
+   col.position.set(cx,2.28,cz);col.castShadow=true;s.add(col);
+   const foot=new T.Mesh(new T.BoxGeometry(.95,.4,.95),stoneDark);
+   foot.position.set(cx,.2,cz);s.add(foot);}
+  // 雨棚上圓形校徽牌（原圖棚頂圓牌）
+  const badge=new T.Mesh(new T.CylinderGeometry(1.05,1.05,.18,28),beige2);
+  badge.rotation.x=Math.PI/2;badge.position.set(13.5,6.15,80.5);badge.castShadow=true;s.add(badge);
+  const badgePost=new T.Mesh(new T.BoxGeometry(.18,1.1,.18),beige2);
+  badgePost.position.set(13.5,5.55,80.5);s.add(badgePost);
+  // 柵欄門與橫桿（警衛室前）
+  for(let i=0;i<9;i++){const bar=new T.Mesh(new T.BoxGeometry(.09,1.5,.09),
+    new T.MeshStandardMaterial({color:0xe8e6df,roughness:.6,metalness:.3}));
+   bar.position.set(3.2,0.95,79.8+i*.42);s.add(bar);}
+  const railTop=new T.Mesh(new T.BoxGeometry(.12,.12,3.8),beige2);
+  railTop.position.set(3.2,1.72,81.5);s.add(railTop);
+  const arm=new T.Mesh(new T.BoxGeometry(6.4,.16,.16),
+   new T.MeshStandardMaterial({color:0xf0c93e,roughness:.6}));
+  arm.position.set(6.5,1.05,82.8);arm.rotation.y=.5;s.add(arm);
   // ===== 旁邊建築（忠勤樓/資訊電機館一帶）：白色淺色立面 =====
   // 忠勤樓南+西立面白牆板與窗格（蓋住紅色上色；SDG圖層切回時仍可看其他棟）
   const whiteWall=new T.MeshStandardMaterial({color:0xf0ede6,roughness:.92});
