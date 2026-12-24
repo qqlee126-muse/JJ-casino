@@ -626,11 +626,11 @@ const server = http.createServer(async (req, res) => {
     if (err) { // SPA fallback
       return fs.readFile(path.join(PUB, 'index.html'), (e2, d2) => {
         if (e2) { res.writeHead(404); return res.end('not found'); }
-        res.writeHead(200, { 'Content-Type': MIME['.html'] }); res.end(d2);
+        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache, no-store, must-revalidate' }); res.end(d2);
       });
     }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream',
-      'Cache-Control': file.endsWith('.html') ? 'no-cache' : 'public, max-age=86400' });
+      'Cache-Control': /\.(html|js|css)$/.test(file) ? 'no-cache, no-store, must-revalidate' : 'public, max-age=86400' });
     res.end(data);
   });
 });
