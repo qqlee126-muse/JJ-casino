@@ -385,7 +385,7 @@ const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,of
  slots.forEach((s,i)=>{s.x=[260,720,1880,2340][i];s.y=3520});
  mariTable.x=1300;mariTable.y=3520;
  wardrobe.x=430;wardrobe.y=3950;boardSign.x=1300;boardSign.y=3950;arenaDoor.x=2170;arenaDoor.y=3950;
- jukebox.x=850;jukebox.y=4180;statue.x=1750;statue.y=4180;
+ jukebox.x=1080;jukebox.y=4550;statue.x=1750;statue.y=4180; // v2.9.22 點唱機移股票室右側空位：不擋排行榜看板/股票門/中央走道
  STOCK.x=60;STOCK.y=4380;OFFICE.x=1780;OFFICE.y=4380;
  stockWall.x=370;stockWall.y=4470;stockPc.x=370;stockPc.y=4660;stockNpc.x=588;stockNpc.y=4702;
  officeCctv.x=1950;officeCctv.y=4555;officeMgr.x=2250;officeMgr.y=4555;
@@ -2009,7 +2009,7 @@ function drawScene(ctx,vw,vh,time){
  ents.push({y:OFFICE.y-20,fn:()=>drawOffice(ctx,time)});
  ents.push({y:STOCK.y-20,fn:()=>drawStockRoom(ctx,time)});
  ALL.forEach(t=>{if(t.kind==='cctv'||t.kind==='manager'||t.kind==='stock')return;
-  ents.push({y:t.y,fn:()=>t.kind==='slot'?drawSlotMachine(ctx,t,time):t.kind==='wardrobe'?drawWardrobe(ctx,t,time):t.kind==='arena'?drawArenaDoor(ctx,t,time):t.kind==='board'?drawBoardSign(ctx,t,time):t.kind==='jukebox'?drawJukebox(ctx,t,time):t.kind==='statue'?drawStatue(ctx,t,time):t.kind==='portal'?drawPortal(ctx,t,time):drawTable(ctx,t,time)})});
+  ents.push({y:t.kind==='jukebox'?t.y+76:t.y,fn:()=>t.kind==='slot'?drawSlotMachine(ctx,t,time):t.kind==='wardrobe'?drawWardrobe(ctx,t,time):t.kind==='arena'?drawArenaDoor(ctx,t,time):t.kind==='board'?drawBoardSign(ctx,t,time):t.kind==='jukebox'?drawJukebox(ctx,t,time):t.kind==='statue'?drawStatue(ctx,t,time):t.kind==='portal'?drawPortal(ctx,t,time):drawTable(ctx,t,time)})}); // v2.9.22 點唱機深度以台子底邊算，人物站前/站後遮擋正確
  npcs.forEach(n=>ents.push({y:n.y,fn:()=>{
    drawPerson(ctx,n.x,n.y,0.92,n.color,n.phase,n.walk&&n.moving,n.face||1,false,n.seated,n);
   }}));
@@ -4808,18 +4808,29 @@ function drawLedRect(ctx,x,y,w,h,time){ // 入口看板canvas版：燈泡繞圈�
  for(let d=h-step;d>0;d-=step)put(x,y+d);
  ctx.globalAlpha=1;ctx.shadowBlur=0;
 }
-function drawJukebox(ctx,t,time){ // v2.6.8 復古CD點唱機：菱形機身＋暖燈＋專輯翻頁窗（像素原創）
- const x=t.x-t.w/2,y=t.y-t.h/2;
- spriteShadow(ctx,t.x,t.y+t.h/2+34,t.w+40);
- const bob=JK.playing?Math.sin(time*6)*3:0;
+function drawJukebox(ctx,t,time){ // v2.9.22 復古CD點唱機站在底座台子上：台面貼機身底、台子貼地有影子，不浮空
+ const x=t.x-t.w/2,y=t.y-t.h/2,topY=t.y+2,groundY=t.y+76; // 機身圖底(alpha)約 t.y+7，台面 t.y+2 接住；台底 groundY 貼地
+ // 地面影子：貼台子底邊
+ ctx.fillStyle='rgba(0,0,0,.42)';ctx.beginPath();ctx.ellipse(t.x,groundY+3,168,23,0,0,7);ctx.fill();
+ ctx.fillStyle='rgba(0,0,0,.30)';ctx.beginPath();ctx.ellipse(t.x,groundY+1,132,15,0,0,7);ctx.fill();
+ // 台子：底座 plinth＋正面＋台面（梯形透視）
+ pxR(ctx,t.x-156,groundY-13,312,13,'#2a1608');pxR(ctx,t.x-156,groundY-13,312,4,'#c99a5b'); // 底座貼地
+ pxR(ctx,t.x-144,topY+16,288,groundY-13-(topY+16),'#4a2438'); // 正面
+ pxR(ctx,t.x-144,topY+16,288,5,'#ffd76a');
+ pxR(ctx,t.x-128,topY+27,256,groundY-13-(topY+27)-5,'#5d2d46'); // 正面內板
+ ctx.fillStyle='#6e3a56';ctx.beginPath(); // 台面
+ ctx.moveTo(t.x-144,topY+16);ctx.lineTo(t.x+144,topY+16);ctx.lineTo(t.x+128,topY-12);ctx.lineTo(t.x-128,topY-12);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#ffd76a';ctx.lineWidth=3;ctx.stroke();
+ // 機身在台面上的接觸影
+ ctx.fillStyle='rgba(0,0,0,.38)';ctx.beginPath();ctx.ellipse(t.x,topY+7,108,12,0,0,7);ctx.fill();
  if(sprReady('jukebox-retro')){
   const im=SPR['jukebox-retro'],w=270,h=w*im.naturalHeight/im.naturalWidth;
   ctx.save();ctx.imageSmoothingEnabled=false;
-  ctx.shadowColor='rgba(255,180,80,.85)';ctx.shadowBlur=JK.playing?34:18;
-  ctx.drawImage(im,t.x-w/2,y+78-h+bob,w,h);ctx.restore();
- }else{pxR(ctx,x+30,y-196,t.w-60,t.h+196,'#3d2a1e')}
- // 暖燈繞菱形邊追逐閃
- const cx=t.x,top=y-252+bob,pts=[[cx,top],[cx+118,top+86],[cx+124,top+214],[cx+72,top+302],[cx-72,top+302],[cx-124,top+214],[cx-118,top+86],[cx,top]];
+  ctx.shadowColor='rgba(255,180,80,.85)';ctx.shadowBlur=JK.playing?30+Math.sin(time*6)*7:18; // 播放時燈光呼吸，機身不上下浮
+  ctx.drawImage(im,t.x-w/2,y+78-h,w,h);ctx.restore();
+ }else{pxR(ctx,x+30,y-196,t.w-60,topY-(y-196),'#3d2a1e')}
+ // 暖燈繞菱形邊追逐閃（固定跟機身，不浮動）
+ const cx=t.x,top=y-252,pts=[[cx,top],[cx+118,top+86],[cx+124,top+214],[cx+72,top+302],[cx-72,top+302],[cx-124,top+214],[cx-118,top+86],[cx,top]];
  let idx=0;
  for(let s=0;s<pts.length-1;s++){const[a,b]=[pts[s],pts[s+1]],n=Math.max(2,Math.floor(Math.hypot(b[0]-a[0],b[1]-a[1])/30));
   for(let i=0;i<n;i++){const px=a[0]+(b[0]-a[0])*i/n,py=a[1]+(b[1]-a[1])*i/n;
@@ -4827,10 +4838,11 @@ function drawJukebox(ctx,t,time){ // v2.6.8 復古CD點唱機：菱形機身＋�
    ctx.globalAlpha=on?1:.3;ctx.fillStyle='#ffbe50';ctx.shadowColor='#ffb040';ctx.shadowBlur=on?18:0;
    ctx.beginPath();ctx.arc(px,py,on?8:6,0,7);ctx.fill();}}
  ctx.globalAlpha=1;ctx.shadowBlur=0;
- pxR(ctx,x+52,y+40,t.w-104,34,'#160404');
- ctx.fillStyle='#ffd76a';ctx.font='900 24px sans-serif';ctx.textAlign='center';
- ctx.fillText(JK.playing?'♪ 播放中 ♪':'🎵 點唱機',t.x,y+65);
- if(nearTable===t){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(x+12,y-262,t.w-24,t.h+280)}
+ // 台子正面名牌
+ pxR(ctx,t.x-78,topY+24,156,32,'#160404');ctx.strokeStyle='#c99a5b';ctx.lineWidth=2;ctx.strokeRect(t.x-78,topY+24,156,32);
+ ctx.fillStyle='#ffd76a';ctx.font='900 23px sans-serif';ctx.textAlign='center';
+ ctx.fillText(JK.playing?'♪ 播放中 ♪':'🎵 點唱機',t.x,topY+47);
+ if(nearTable===t){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(t.x-160,t.y-322,320,groundY+8-(t.y-322))}
 }
 
 /* ===== 點唱機：手機音樂＋線上廣播FM＋我的最愛（v2.9.1 移除 YouTube 音樂） =====
