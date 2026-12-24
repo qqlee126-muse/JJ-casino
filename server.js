@@ -265,8 +265,13 @@ function upsertPlayer(p, authToken) { // 回 true 或拒絕原因字串
   // v2.9.9 $50,000無紀錄佔位不准蓋掉已有真紀錄的錢包（雲端清空重建的佔位最常見）
   if (old && !isPlaceholder(old) && isPlaceholder(p)) return 'placeholder';
   if (old && (old.ts || 0) > ts && !isPlaceholder(old)) return 'stale'; // 舊資料不蓋新資料；佔位可被本機補傳取代
+  const favsIn=Array.isArray(p.stockFavs)?p.stockFavs.filter(f=>f&&f.code).slice(0,30)
+    .map(f=>({code:String(f.code).slice(0,10),name:String(f.name||'').slice(0,24)})):null;
+  const favs=(favsIn&&(p.stockFavsAt||0)>=(old&&old.stockFavsAt||0))?favsIn:(old&&old.stockFavs)||favsIn||[];
   db.players[k] = { name: String(p.name).slice(0, 24), skin: p.skin || 'jj',
     balance: Math.max(0, Math.round(balance)), stats: p.stats || null, ts, credits,
+    stockFavs:favs, stockFavsAt:Math.max(p.stockFavsAt||0,old&&old.stockFavsAt||0),
+    stockPhone:!!(p.stockPhone||(old&&old.stockPhone)), stockPhoneAt:Math.max(p.stockPhoneAt||0,old&&old.stockPhoneAt||0),
     pwHash: old ? old.pwHash : undefined, pwSalt: old ? old.pwSalt : undefined };
   saveDb(); broadcast();
   return true;
@@ -286,6 +291,78 @@ function readBody(req) {
     let s = ''; req.on('data', c => { s += c; if (s.length > 2e6) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve({}); } });
   });
+}
+
+
+/* v2.9.18 股票觀看室：證交所即時報價代理（快取20秒節流，抓不到回最後一份＋時間，不編假數字） */
+const stockCache=new Map(); let stockListCache={at:0,list:[]};
+const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isFinite(n)?n:null};
+async function twseQuotes(codes){ // codes: ['t00','2330',...] 上市 tse_、上櫃 otc_ 都試
+  const key=codes.join(','); const hit=stockCache.get(key);
+  if(hit&&Date.now()-hit.at<20000)return hit.data;
+  const ex=codes.flatMap(c=>c==='t00'?['tse_t00.tw']:['tse_'+c+'.tw','otc_'+c+'.tw']).join('|');
+  try{
+    const r=await fetch('https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch='+encodeURIComponent(ex)+'&json=1&delay=0',
+      {headers:{'User-Agent':'Mozilla/5.0','Referer':'https://mis.twse.com.tw/stock/fibest.jsp'}});
+    const j=await r.json(); const byCode={};
+    (j.msgArray||[]).forEach(m=>{ if(!m.c||byCode[m.c])return;
+      const price=num(m.z)!==null?num(m.z):num(m.pz), prev=num(m.y);
+      byCode[m.c]={code:m.c,name:m.n||m.c,price,prev,
+        change:(price!==null&&prev!==null)?+(price-prev).toFixed(2):null,
+        changePct:(price!==null&&prev)?+((price-prev)/prev*100).toFixed(2):null,
+        open:num(m.o),high:num(m.h),low:num(m.l),
+        volume:num(m.v),amount:num(m.m), // 張 / 指數成交金額(百萬)
+        time:(m.d||'')+' '+(m.t||''),ex:m.ex};});
+    const data={quotes:codes.map(c=>byCode[c]).filter(Boolean),fetchedAt:Date.now(),source:'臺灣證券交易所即時資訊'};
+    stockCache.set(key,{at:Date.now(),data}); return data;
+  }catch(e){ if(hit)return Object.assign({},hit.data,{stale:true});
+    return {quotes:[],fetchedAt:0,error:'fetch-fail',source:'臺灣證券交易所即時資訊'}; }
+}
+async function stockTopVolume(){ // 成交量前10：證交所排行名單＋今日即時量重排
+  const hit=stockCache.get('__top10');
+  if(hit&&Date.now()-hit.at<60000)return hit.data;
+  try{
+    const r=await fetch('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX20?response=json',
+      {headers:{'User-Agent':'Mozilla/5.0'}});
+    const j=await r.json();
+    const codes=(j.data||[]).map(row=>String(row[1])).filter(Boolean).slice(0,20);
+    const q=await twseQuotes(codes);
+    const top=q.quotes.filter(x=>x.volume!==null).sort((a,b)=>b.volume-a.volume).slice(0,10);
+    const data={top,rankDate:j.date||'',fetchedAt:Date.now(),source:'臺灣證券交易所'};
+    stockCache.set('__top10',{at:Date.now(),data}); return data;
+  }catch(e){ if(hit)return Object.assign({},hit.data,{stale:true});
+    return {top:[],fetchedAt:0,error:'fetch-fail'}; }
+}
+async function stockSearch(q){ q=String(q||'').trim(); if(!q)return [];
+  if(/^[0-9A-Za-z]{4,6}$/.test(q)){ const d=await twseQuotes([q.toUpperCase()]);
+    if(d.quotes.length)return d.quotes; }
+  if(Date.now()-stockListCache.at>12*3600*1000||!stockListCache.list.length){
+    try{ const r=await fetch('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL',
+        {headers:{'User-Agent':'Mozilla/5.0'}});
+      const j=await r.json();
+      stockListCache={at:Date.now(),list:(j||[]).map(x=>({code:x.Code,name:x.Name}))};
+    }catch(e){} }
+  const hits=stockListCache.list.filter(x=>x.code.includes(q)||x.name.includes(q)).slice(0,8);
+  if(!hits.length)return [];
+  const d=await twseQuotes(hits.map(h=>h.code)); return d.quotes;
+}
+async function stockChart(code){ // Yahoo 日內走勢（指數 ^TWII、個股 code.TW/.TWO）
+  const key='chart:'+code, hit=stockCache.get(key);
+  if(hit&&Date.now()-hit.at<60000)return hit.data;
+  const syms=code==='t00'?['%5ETWII']:[code+'.TW',code+'.TWO'];
+  for(const sym of syms){ try{
+    const r=await fetch('https://query1.finance.yahoo.com/v8/finance/chart/'+sym+'?range=1d&interval=5m',
+      {headers:{'User-Agent':'Mozilla/5.0'}});
+    const j=await r.json(), res=j&&j.chart&&j.chart.result&&j.chart.result[0];
+    if(!res||!res.timestamp)continue;
+    const closes=(res.indicators.quote[0]||{}).close||[];
+    const pts=res.timestamp.map((t,i)=>({t,price:closes[i]})).filter(x=>x.price!=null);
+    if(!pts.length)continue;
+    const data={points:pts,prevClose:res.meta.chartPreviousClose||null,fetchedAt:Date.now()};
+    stockCache.set(key,{at:Date.now(),data}); return data;
+  }catch(e){} }
+  if(hit)return Object.assign({},hit.data,{stale:true});
+  return {points:[],fetchedAt:0,error:'fetch-fail'};
 }
 
 const server = http.createServer(async (req, res) => {
@@ -316,7 +393,7 @@ const server = http.createServer(async (req, res) => {
       const h = hashPw(pw);
       rec = db.players[k] = { name, skin:(loc && loc.skin) || 'jj',
         balance: loc ? Math.max(0, Math.round(loc.balance)) : 50000,
-        stats: loc ? (loc.stats || null) : null,
+        stats: loc ? (loc.stats || null) : null, stockFavs:(loc&&loc.stockFavs)||[], stockFavsAt:(loc&&loc.stockFavsAt)||0, stockPhone:!!(loc&&loc.stockPhone), stockPhoneAt:(loc&&loc.stockPhoneAt)||0,
         ts:Date.now(), pwHash:h.hash, pwSalt:h.salt };
       isNew = true; saveDb(); broadcast();
     } else if (!rec.pwHash) { // 舊玩家還沒密碼：這次登入設定
@@ -328,10 +405,13 @@ const server = http.createServer(async (req, res) => {
     if (loc && isPlaceholder(rec)) { // 佔位帳號已先建好：密碼驗過後用本機真錢包修復
       rec.balance = Math.max(0, Math.round(loc.balance));
       rec.stats = loc.stats || null; if (loc.skin) rec.skin = loc.skin;
+      if (loc.stockPhone) { rec.stockPhone = true; rec.stockPhoneAt = Math.max(loc.stockPhoneAt||0, rec.stockPhoneAt||0); }
+      if (Array.isArray(loc.stockFavs) && loc.stockFavs.length && (loc.stockFavsAt||0) >= (rec.stockFavsAt||0)) { rec.stockFavs = loc.stockFavs; rec.stockFavsAt = loc.stockFavsAt||0; }
       rec.ts = Date.now(); saveDb(); broadcast();
     }
     // v2.9.10 一次性充值：本機已領→只登記不重加；雲端已加、本機未領→回報讓客端本機補加；
     // 都沒領→雲端先加（佔位修復後的真金額＋充值），客端本機同步加，絕不重複
+    if (body.local && body.local.stockPhone && !rec.stockPhone) { rec.stockPhone = true; rec.stockPhoneAt = Math.max(body.local.stockPhoneAt||0, rec.stockPhoneAt||0); saveDb(); }
     const clientCredits=creditIds(body.local&&body.local.credits);
     if(!Array.isArray(rec.credits))rec.credits=[];
     const creditsGranted=[],creditsAlready=[];
@@ -356,12 +436,14 @@ const server = http.createServer(async (req, res) => {
       const oldRec = db.players[norm(body.renamedFrom)];
       if (oldRec && oldRec.pwHash && !tokenOk(body.renamedFrom, body.authToken))
         return sendJson(res, { ok:false, error:'unauthorized' }, 401);
-      const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt, credits:oldRec.credits } : {};
+      const carry = oldRec ? { pwHash:oldRec.pwHash, pwSalt:oldRec.pwSalt, credits:oldRec.credits, stockFavs:oldRec.stockFavs, stockFavsAt:oldRec.stockFavsAt, stockPhone:oldRec.stockPhone, stockPhoneAt:oldRec.stockPhoneAt } : {};
       delete db.players[norm(body.renamedFrom)];
       const ok = upsertPlayer(body, body.authToken) === true;
       if (ok && carry.pwHash) { const nr=db.players[norm(body.name)];
         nr.pwHash=carry.pwHash; nr.pwSalt=carry.pwSalt;
         if(carry.credits&&!(nr.credits&&nr.credits.length))nr.credits=carry.credits;
+        if(carry.stockFavs&&!(nr.stockFavs&&nr.stockFavs.length)){nr.stockFavs=carry.stockFavs;nr.stockFavsAt=carry.stockFavsAt||0}
+        if(carry.stockPhone&&!nr.stockPhone){nr.stockPhone=true;nr.stockPhoneAt=carry.stockPhoneAt||0}
         saveDb(); } // 改名密碼跟著走
       broadcast();
       return sendJson(res, { ok, token: ok && db.players[norm(body.name)] && db.players[norm(body.name)].pwHash
@@ -454,10 +536,17 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => { clearInterval(hb); sseClients.delete(res); });
     return;
   }
+  if (p === '/api/stock') { const codes=String(url.searchParams.get('codes')||'t00').split(',')
+      .map(c=>c.trim()).filter(c=>/^[0-9A-Za-z]{3,6}$/.test(c)).slice(0,35);
+    return sendJson(res, Object.assign({ok:true}, await twseQuotes(codes.length?codes:['t00']))); }
+  if (p === '/api/stock/top') return sendJson(res, Object.assign({ok:true}, await stockTopVolume()));
+  if (p === '/api/stock/search') return sendJson(res, {ok:true, quotes: await stockSearch(url.searchParams.get('q')||'')});
+  if (p === '/api/stock/chart') { const code=String(url.searchParams.get('code')||'t00').trim();
+    return sendJson(res, Object.assign({ok:true}, await stockChart(/^[0-9A-Za-z]{3,6}$/.test(code)?code:'t00'))); }
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:db.newsBroadcast||null });
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.15' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.19' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -510,7 +599,7 @@ const server = http.createServer(async (req, res) => {
       } else if (e.gameId === 'casino-profile') {
         // v2.9.9 被拒的快照（舊token/佔位/過期）不存進紀錄，免得之後 restore 蓋回舊金額
         const rr = upsertPlayer({ name: eName, skin: e.skin,
-          balance: e.balance, stats: e.stats, ts: e.ts, credits: e.credits }, e.authToken);
+          balance: e.balance, stats: e.stats, ts: e.ts, credits: e.credits, stockFavs: e.stockFavs, stockFavsAt: e.stockFavsAt, stockPhone: e.stockPhone, stockPhoneAt: e.stockPhoneAt }, e.authToken);
         if (rr !== true) db.records.pop();
       }
       delete e.authToken; // token 不存進紀錄

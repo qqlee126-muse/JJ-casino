@@ -137,7 +137,7 @@ function syncProfileToHost(keepalive){try{cloudSyncNow(false)}catch(e){}
  try{
   const entry={id:'casino-profile-'+normName(curName)+'-'+(wallet.updatedAt||Date.now()),ts:wallet.updatedAt||Date.now(),
    gameId:'casino-profile',gameName:'賭城錢包',mode:'錢包',players:[curName],
-   profileName:curName,balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,skin:wallet.skin||'jj',stats:wallet.stats||null,credits:walletCreditIds(wallet),authToken:authToken||undefined,
+   profileName:curName,balance:wallet.balance,bet:wallet.bet,buyin:wallet.buyin,skin:wallet.skin||'jj',stats:wallet.stats||null,credits:walletCreditIds(wallet),stockFavs:stockFavs(),stockFavsAt:wallet.stockFavsAt||0,stockPhone:!!wallet.stockPhone,stockPhoneAt:wallet.stockPhoneAt||0,authToken:authToken||undefined,
    winner:-1,result:'draw',score:'',durationSec:0,moves:0};
   fetch('/api/records',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({entry}),keepalive:!!keepalive}).catch(()=>{});
@@ -150,6 +150,8 @@ async function restoreProfileFromHost(name,force){
   const mine=r.records.filter(e=>e&&!e.deleted&&String(e.id||'').indexOf('casino-profile-'+normName(name))===0
    &&typeof e.balance==='number'&&(e.ts||0)>=LB_RESET_TS).sort((a,b)=>(b.ts||0)-(a.ts||0))[0]; // 重置前舊金額不恢復
   // v2.9.9 不再 force 覆蓋：待同步本機、或本機真錢包遇到50000佔位快照，一律保留本機
+  if(mine&&mine.stockPhone&&!wallet.stockPhone){wallet.stockPhone=true;wallet.stockPhoneAt=mine.stockPhoneAt||Date.now();
+   try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){} updateStockPhoneBtn()}
   if(mine&&!wallet.pendingSync&&(mine.ts||0)>(wallet.updatedAt||0)
      &&!(isPlaceholderWallet(mine.balance,mine.stats)&&hasRealWallet(wallet))){
    wallet.balance=mine.balance;
@@ -187,6 +189,7 @@ function updateWalletHUD(){
  document.querySelectorAll('.walletAmt').forEach(el=>el.textContent=fmt(wallet.balance));
  const h=$('walletHud');if(h)h.innerHTML='💰 <span class="walletAmt">'+fmt(wallet.balance)+'</span>';
  const cn=$('casinoName');if(cn)cn.textContent='👤 '+curName;
+ if(typeof updateStockPhoneBtn==='function')updateStockPhoneBtn();
  if(typeof updateAvatar==='function')updateAvatar()
 }
 function applyDelta(amt,formula,label){
@@ -317,20 +320,63 @@ const mariTable={id:'mari',name:'小瑪莉台',sub:'🍎 經典水果機',icon:'
 const wardrobe={id:'wardrobe',name:'換角色',sub:'👕 更衣室・換外觀',icon:'👕',x:420,y:3200,w:320,h:140,kind:'wardrobe',color:'#7d3c98'};
 const arenaDoor={id:'arena',name:'練功房',sub:'⚔️ 打怪賺錢・一隻$100',icon:'⚔️',x:1680,y:3200,w:360,h:150,kind:'arena',color:'#8a1f1f'};
 const boardSign={id:'leaderboard',name:'排行榜',sub:'🏆 錢最多前10名・每週一結算',icon:'🏆',x:1050,y:3200,w:320,h:140,kind:'board',color:'#8a5a10'};
-const jukebox={id:'jukebox',name:'點唱機',sub:'🎵 手機音樂・廣播',icon:'🎵',x:170,y:3380,w:260,h:120,kind:'jukebox',color:'#8a1f5a'};
+const jukebox={id:'jukebox',name:'點唱機',sub:'🎵 手機音樂・廣播',icon:'🎵',x:850,y:3380,w:260,h:120,kind:'jukebox',color:'#8a1f5a'};
 /* v2.8.3 門口辦公室：入口右下，走進去天花板變透明；監視器電腦＋主管 */
 const OFFICE={x:1430,y:3330,w:620,h:360};
 const officeCctv={id:'office-cctv',name:'監視器電腦',sub:'🖥️ 6個鏡頭・含門口街道',icon:'🖥️',x:1600,y:3505,w:220,h:90,kind:'cctv',color:'#2456a6'};
 const officeMgr={id:'office-mgr',name:'主管',sub:'🧑‍💼 問哪台機台賠最多',icon:'🧑‍💼',x:1900,y:3505,w:220,h:90,kind:'manager',color:'#26324a'};
 function inOffice(px,py){return px>OFFICE.x&&px<OFFICE.x+OFFICE.w&&py>OFFICE.y&&py<OFFICE.y+OFFICE.h}
 const statue={id:'statue',name:'機器貓雕像',sub:'📷 點我開 QR 連線',icon:'🗿',x:1270,y:3570,w:230,h:150,kind:'statue',color:'#5a7a8a'};
+/* v2.9.18 股票觀看室：左邊一個門，70年代證券行像素風（復古木桌/老螢幕牆/跑馬燈/紙本行情表/老電話/暖黃燈） */
+const STOCK={x:50,y:3330,w:620,h:360};
+const stockWall={id:'stock-wall',name:'行情牆',sub:'📈 加權指數・成交量前10',icon:'📈',x:360,y:3420,w:560,h:90,kind:'stock',color:'#7a1f1f'};
+const stockNpc={id:'stock-npc',name:'股票行動購',sub:'🧑‍💼 營業員推銷・點我',icon:'📱',x:578,y:3652,w:120,h:90,kind:'stock',color:'#8a1f3a'};
+const stockPc={id:'stock-pc',name:'看盤電腦',sub:'🖥️ 查股價・我的最愛',icon:'🖥️',x:360,y:3610,w:300,h:90,kind:'stock',color:'#5a3a1a'};
+function inStock(px,py){return px>STOCK.x&&px<STOCK.x+STOCK.w&&py>STOCK.y&&py<STOCK.y+STOCK.h}
+let stockData={index:null,top:[],favs:{},fetchedAt:0,err:''};
+let stockFetchAt=0;
+function stockFavs(){if(!Array.isArray(wallet.stockFavs))wallet.stockFavs=[];return wallet.stockFavs}
+/* v2.9.19 股票行動購：一次性 $500,000，買過右下手機隨時看股票；旗標跟帳號走、只扣一次 */
+const STOCK_PHONE_PRICE=500000;
+function hasStockPhone(){return !!(wallet&&wallet.stockPhone)}
+function updateStockPhoneBtn(){
+ let b=$('stockPhoneBtn');
+ if(!hasStockPhone()){if(b)b.remove();return}
+ if(!b){b=document.createElement('button');b.id='stockPhoneBtn';b.type='button';
+  b.innerHTML='📱<span>股票</span>';b.title='股票行動購：看股票';
+  b.onclick=()=>openStockPanel(true);document.body.appendChild(b)}
+ b.classList.toggle('hidden',false);
+}
+function buyStockPhone(){
+ if(hasStockPhone())return {ok:true,already:true};
+ if(wallet.balance<STOCK_PHONE_PRICE)return {ok:false,error:'insufficient'};
+ wallet.balance-=STOCK_PHONE_PRICE;wallet.stockPhone=true;wallet.stockPhoneAt=Date.now();
+ saveWallet();updateWalletHUD();updateStockPhoneBtn();
+ return {ok:true};
+}
+window.__buyStockPhone=buyStockPhone;window.__hasStockPhone=hasStockPhone;window.__updateStockPhoneBtn=updateStockPhoneBtn;
+async function fetchStockData(force){
+ const now=Date.now(); if(!force&&now-stockFetchAt<25000)return; stockFetchAt=now;
+ const base=cloudBase()||'https://jj-casino.onrender.com';
+ try{
+  const codes=['t00'].concat(stockFavs().map(f=>f.code));
+  const [q,top]=await Promise.all([
+   fetch(base+'/api/stock?codes='+encodeURIComponent(codes.join(','))).then(r=>r.json()),
+   fetch(base+'/api/stock/top').then(r=>r.json())]);
+  if(q&&q.quotes){stockData.index=q.quotes.find(x=>x.code==='t00')||stockData.index;
+   q.quotes.forEach(x=>{if(x.code!=='t00')stockData.favs[x.code]=x});
+   stockData.fetchedAt=q.fetchedAt||now;stockData.err=q.error||''}
+  if(top&&top.top)stockData.top=top.top;
+ }catch(e){stockData.err='連不上雲端，顯示最後資料'}
+}
+window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
  {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'https://leejjtw.itch.io/stickman-brawl'},
  {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'https://leejjtw.itch.io/sengoku-legend'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
-const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue],PORTALS);
+const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
 const TRAIN_GAMES=[['xiangqi','明棋'],['banqi','暗棋'],['gomoku','五子棋'],['chess','西洋棋'],['go','圍棋'],['reversi','黑白棋']];
 let trainSel='xiangqi';
 /* 換角色清單（資料驅動）：使用者給圖後加一筆 {id,name,sprite,ready:true} 即可。
@@ -426,12 +472,15 @@ TABLES.forEach((t,i)=>{
  seatNpc(t.x+110,t.y+t.h/2+62,-1);});
 slots.forEach((t,i)=>seatNpc(t.x-20,t.y+t.h/2+74,1));
 seatNpc(mariTable.x+230,mariTable.y+120,-1);
+// v2.9.18 股票觀看室：很多椅子＋客人坐著看盤（朝行情牆）、營業員櫃檯接電話
+[150,270,390,510].forEach(x=>{const n=mkNpc(x,3545,true);n.face=1;n.dir=n.dirTarget=6;n.bubble='📈';npcs.push(n)});
+[210,450].forEach(x=>{const n=mkNpc(x,3665,true);n.face=-1;n.dir=n.dirTarget=6;n.bubble='💰';npcs.push(n)});
 // 走動客人（照預覽圖密度）
 const AISLE_X=[110,705,1395,1990],AISLE_Y=[690,1090,1480,1880,2270,2660,3050];
 for(let i=0;i<15;i++){const n=mkNpc(AISLE_X[i%4],AISLE_Y[i%7],false,true);
  n.tx=AISLE_X[(i+1)%4];n.ty=AISLE_Y[(i+3)%7];npcs.push(n)}
 // 碰撞只擋桌腳/機台底座，路與牆邊都走得到
-const solids=ALL.filter(t=>t.kind!=='cctv'&&t.kind!=='manager'&&t.kind!=='statue').map(t=>t.kind==='slot'
+const solids=ALL.filter(t=>t.kind!=='cctv'&&t.kind!=='manager'&&t.kind!=='statue'&&t.kind!=='stock').map(t=>t.kind==='slot'
  ?{x:t.x-76,y:t.y+18,w:152,h:96}
  :{x:t.x-t.w/2+26,y:t.y+4,w:t.w-52,h:t.h/2+20});
 // 辦公室牆（左牆留門洞 y3480~3600）＋兩張辦公桌
@@ -443,6 +492,13 @@ solids.push({x:OFFICE.x-8,y:OFFICE.y+270,w:26,h:OFFICE.h-270});
 solids.push({x:1490,y:3382,w:220,h:74});
 solids.push({x:1790,y:3382,w:220,h:74});
 solids.push({x:statue.x-86,y:statue.y+18,w:172,h:64}); // 雕像底座
+// 股票觀看室牆（右牆留門洞 y3480~3600，從賭城走進去）＋復古木桌排
+solids.push({x:STOCK.x-8,y:STOCK.y-8,w:STOCK.w+16,h:26});
+solids.push({x:STOCK.x-8,y:STOCK.y+STOCK.h-14,w:STOCK.w+16,h:26});
+solids.push({x:STOCK.x-8,y:STOCK.y,w:26,h:STOCK.h});
+solids.push({x:STOCK.x+STOCK.w-14,y:STOCK.y,w:26,h:150});
+solids.push({x:STOCK.x+STOCK.w-14,y:STOCK.y+270,w:26,h:STOCK.h-270});
+solids.push({x:120,y:3560,w:480,h:56}); // 長木桌（看盤電腦桌）
 const PLANTS=[[64,700],[2036,700],[64,1120],[2036,1120],[64,1520],[2036,1520],[64,1920],[2036,1920],[64,2300],[2036,2300],[64,2680],[2036,2680]];
 PLANTS.forEach(p=>solids.push({x:p[0]-16,y:p[1]+18,w:32,h:26,plant:true,decor:true})); // 盆栽不擋路、牆邊可走
 
@@ -930,6 +986,258 @@ function drawOfficeRoof(ctx,time){
  }
  ctx.restore();
 }
+
+/* ===== v2.9.18 股票觀看室（70年代證券行像素風） ===== */
+function stkColor(v){return v>0?'#ff4d4d':v<0?'#37e08a':'#ffe9b8'} // 台股紅漲綠跌
+function stkFmt(v,d){return v==null?'—':Number(v).toLocaleString('zh-TW',{minimumFractionDigits:d||0,maximumFractionDigits:d==null?2:d})}
+function drawStockRoom(ctx,time){
+ const o=STOCK,x=o.x,y=o.y;
+ if(inStock(player.x,player.y)||Math.hypot(player.x-(x+o.w),player.y-(y+210))<900)fetchStockData(false);
+ // 暖黃燈光地板：舊磁磚＋木紋
+ pxR(ctx,x,y,o.w,o.h,'#7a5a34');
+ for(let i=0;i<o.w;i+=52)pxR(ctx,x+i,y,3,o.h,'rgba(0,0,0,.25)');
+ for(let j=0;j<o.h;j+=44)pxR(ctx,x,y+j,o.w,3,'rgba(255,214,140,.18)');
+ pxR(ctx,x+40,y+210,o.w-80,120,'#5e2a22');ctx.strokeStyle='#c99a5b';ctx.lineWidth=4;ctx.strokeRect(x+40,y+210,o.w-80,120);
+ // 後牆：老式螢幕牆（加權指數大字＋成交量前10跑馬燈）
+ pxR(ctx,x,y-110,o.w,110,'#3a2c20');pxR(ctx,x,y-110,o.w,12,'#c99a5b');
+ pxR(ctx,x+24,y-96,o.w-48,84,'#101408');ctx.strokeStyle='#8a6a3a';ctx.lineWidth=5;ctx.strokeRect(x+24,y-96,o.w-48,84);
+ const ix=stockData.index;
+ ctx.textAlign='center';
+ ctx.fillStyle='#ffd76a';ctx.font='900 24px sans-serif';
+ ctx.fillText('📈 台灣加權指數',x+o.w/2,y-70);
+ if(ix&&ix.price!=null){
+  ctx.fillStyle=stkColor(ix.change);ctx.font='900 44px sans-serif';
+  ctx.fillText(stkFmt(ix.price,2),x+o.w/2-90,y-24);
+  ctx.font='900 25px sans-serif';
+  ctx.fillText((ix.change>0?'▲':'▼')+stkFmt(Math.abs(ix.change),2)+' ('+stkFmt(ix.changePct,2)+'%)',x+o.w/2+170,y-24);
+ }else{ctx.fillStyle='#9fd8a0';ctx.font='900 26px sans-serif';ctx.fillText('行情載入中…',x+o.w/2,y-28)}
+ // 跑馬燈：成交量前10
+ pxR(ctx,x,y+6,o.w,34,'#1a0f08');
+ if(stockData.top.length){
+  const txt=stockData.top.map((q,i)=>(i+1)+'. '+q.code+' '+q.name+' '+stkFmt(q.price)+' '+(q.change>0?'▲':'▼')+stkFmt(Math.abs(q.changePct),2)+'% 量'+stkFmt(q.volume)+'張').join('　　');
+  ctx.fillStyle='#ffb84d';ctx.font='900 22px sans-serif';ctx.textAlign='left';
+  const tw=ctx.measureText(txt).width,off=o.w-((time*90)%(tw+o.w));
+  ctx.fillText(txt,x+off,y+31);
+ }else{ctx.fillStyle='#ffb84d';ctx.font='900 20px sans-serif';ctx.fillText('成交量前10名載入中…',x+20,y+30)}
+ // 紙本行情表（左牆）＋老電話/櫃檯（右）
+ pxR(ctx,x+18,y+60,86,120,'#f3e6c8');ctx.strokeStyle='#8a6a3a';ctx.lineWidth=3;ctx.strokeRect(x+18,y+60,86,120);
+ ctx.fillStyle='#5a3a1a';ctx.font='900 17px sans-serif';ctx.textAlign='center';ctx.fillText('行情表',x+61,y+86);
+ for(let i=0;i<6;i++)pxR(ctx,x+28,y+98+i*13,66,4,'rgba(90,58,26,.45)');
+ // 復古長木桌＋老式電腦＋老電話＋煙灰缸(年代感擺飾)
+ pxR(ctx,120,3560,480,34,'#6e451a');pxR(ctx,120,3560,480,10,'#a8743a');
+ pxR(ctx,140,3594,20,44,'#4a2c10');pxR(ctx,560,3594,20,44,'#4a2c10');
+ [190,360,510].forEach((mx,i)=>{
+  pxR(ctx,mx-42,3496,84,58,'#d8cfb8');pxR(ctx,mx-34,3504,68,42,'#10240f');
+  ctx.fillStyle='#37e08a';ctx.font='900 15px monospace';ctx.textAlign='center';
+  const q=stockData.top[i];ctx.fillText(q?q.code:'----',mx,3524);
+  ctx.fillStyle=q?stkColor(q.change):'#37e08a';ctx.fillText(q?stkFmt(q.price):'--',mx,3542);
+  pxR(ctx,mx-30,3554,60,8,'#b8ac90');});
+ // 老電話（黑色轉盤）
+ pxR(ctx,612,3548,44,16,'#1c1c22');ctx.fillStyle='#1c1c22';ctx.beginPath();ctx.arc(634,3544,15,0,7);ctx.fill();
+ ctx.fillStyle='#f3e6c8';ctx.beginPath();ctx.arc(634,3544,7,0,7);ctx.fill();
+ pxR(ctx,606,3532,10,14,'#1c1c22');pxR(ctx,652,3532,10,14,'#1c1c22');
+ // 煙灰缸年代感擺飾（不鼓勵抽菸，純復古道具）
+ ctx.fillStyle='#8a8a92';ctx.beginPath();ctx.ellipse(150,3548,20,8,0,0,7);ctx.fill();
+ ctx.fillStyle='#5a5a62';ctx.beginPath();ctx.ellipse(150,3546,13,5,0,0,7);ctx.fill();
+ // 很多椅子（兩排看盤椅）
+ [150,270,390,510].forEach(cx=>drawChair(ctx,cx,3568));
+ [210,450].forEach(cx=>drawChair(ctx,cx,3688));
+ // 營業員：櫃檯後接電話＋走動一位
+ drawPersonDefault(ctx,634,3520,0.8,'#26324a',time*2,false,-1,false,true,{skin:'#f2c79b',hair:'#22222c',hairStyle:0});
+ ctx.fillStyle='#ffe27a';ctx.font='900 19px sans-serif';ctx.textAlign='center';ctx.fillText('營業員',634,3418);
+ const wx2=x+150+Math.abs(Math.sin(time*0.35))*300;
+ drawPersonDefault(ctx,wx2,y+318,0.85,'#7a1f3a',time*7,true,Math.cos(time*0.35)>0?1:-1,false,false,{skin:'#e8b184',hair:'#3a2415',hairStyle:1});
+ // v2.9.19 股票行動購 NPC：西裝營業員站門口內側，閃光圈＋跳箭頭＋頭上推銷對話框，一進門就看到
+ (function(){const nx=stockNpc.x,ny=stockNpc.y,bought=hasStockPhone();
+  const pulse=0.5+0.5*Math.sin(time*5);
+  ctx.save();
+  ctx.strokeStyle='rgba(255,215,106,'+(0.45+0.5*pulse)+')';ctx.lineWidth=7;
+  ctx.beginPath();ctx.ellipse(nx,ny+8,62+8*pulse,20+4*pulse,0,0,7);ctx.stroke();
+  ctx.strokeStyle='rgba(255,90,168,'+(0.35+0.45*pulse)+')';ctx.lineWidth=4;
+  ctx.beginPath();ctx.ellipse(nx,ny+8,78+10*pulse,26+5*pulse,0,0,7);ctx.stroke();
+  for(let i=0;i<6;i++){const a=time*2.2+i*Math.PI/3;
+   ctx.fillStyle='#ffe27a';ctx.font='900 24px sans-serif';ctx.textAlign='center';
+   ctx.fillText('✦',nx+Math.cos(a)*86,ny-70+Math.sin(a)*64)}
+  drawPersonDefault(ctx,nx,ny,1.08,'#26324a',time*2.4,false,-1,false,false,{skin:'#f2c79b',hair:'#191919',hairStyle:0});
+  pxR(ctx,nx-14,ny-96,28,44,'#ffffff');pxR(ctx,nx-5,ny-96,10,38,'#c0272d'); // 白襯衫＋紅領帶
+  pxR(ctx,nx-58,ny-72,34,44,'#101408');ctx.strokeStyle='#ffd76a';ctx.lineWidth=3;ctx.strokeRect(nx-58,ny-72,34,44); // 手上手機
+  ctx.fillStyle='#37e08a';ctx.font='900 17px sans-serif';ctx.textAlign='center';ctx.fillText('📈',nx-41,ny-44);
+  // 頭上對話框（買過不再推銷）
+  const bw=bought?300:348,bh=bought?64:104,bx=Math.max(x+14,Math.min(nx-bw+40,x+o.w-bw-14)),by=ny-196-bh+Math.sin(time*3)*5;
+  ctx.fillStyle='rgba(255,255,255,.97)';roundRect(ctx,bx,by,bw,bh,18);ctx.fill();
+  ctx.strokeStyle='#c0272d';ctx.lineWidth=5;roundRect(ctx,bx,by,bw,bh,18);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(nx-18,by+bh-2);ctx.lineTo(nx+16,by+bh-2);ctx.lineTo(nx-4,by+bh+30);ctx.closePath();
+  ctx.fillStyle='rgba(255,255,255,.97)';ctx.fill();
+  ctx.textAlign='center';
+  if(bought){ctx.fillStyle='#17663a';ctx.font='900 27px sans-serif';
+   ctx.fillText('📱 股票行動購已開通！',bx+bw/2,by+42);}
+  else{ctx.fillStyle='#c0272d';ctx.font='900 29px sans-serif';
+   ctx.fillText('📱 股票行動購！',bx+bw/2,by+38);
+   ctx.fillStyle='#26324a';ctx.font='900 23px sans-serif';
+   ctx.fillText('一次性 $500,000，右下手機隨時看股價',bx+bw/2,by+70);
+   ctx.fillStyle='#8a5a10';ctx.font='900 22px sans-serif';
+   ctx.fillText('👉 點我購買！',bx+bw/2,by+96);}
+  ctx.fillStyle='#ffd76a';ctx.font='900 40px sans-serif';
+  ctx.fillText('▼',nx,ny-178+Math.abs(Math.sin(time*4))*14);
+  ctx.restore();})();
+ // 暖黃吊燈
+ [180,360,540].forEach(lx=>{const lg=ctx.createRadialGradient(lx,y+70,8,lx,y+70,210);
+  lg.addColorStop(0,'rgba(255,196,90,.34)');lg.addColorStop(1,'rgba(255,196,90,0)');
+  ctx.fillStyle=lg;ctx.beginPath();ctx.arc(lx,y+70,210,0,7);ctx.fill();
+  pxR(ctx,lx-4,y+6,8,34,'#5a3a1a');pxR(ctx,lx-24,y+40,48,20,'#c99a3a');pxR(ctx,lx-16,y+56,32,10,'#ffd76a')});
+ // 牆框＋右牆門洞
+ ctx.strokeStyle='#c99a5b';ctx.lineWidth=8;ctx.strokeRect(x,y,o.w,o.h);
+ pxR(ctx,x+o.w-6,y+150,16,120,'#ffd76a');
+ ctx.fillStyle='#ffe27a';ctx.font='900 24px sans-serif';
+ ctx.save();ctx.translate(x+o.w+34,y+210);ctx.rotate(Math.PI/2);ctx.fillText('📈 股票觀看室',0,0);ctx.restore();
+ if(nearTable&&nearTable.kind==='stock'){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(x+16,y-104,o.w-32,240)}
+}
+function drawStockRoof(ctx,time){
+ const o=STOCK,inside=inStock(player.x,player.y);
+ ctx.save();ctx.globalAlpha=inside?0.10:0.96;
+ const g=ctx.createLinearGradient(o.x,o.y-150,o.x,o.y+o.h);
+ g.addColorStop(0,'#5e3a1a');g.addColorStop(1,'#33200e');ctx.fillStyle=g;
+ ctx.beginPath();ctx.moveTo(o.x-26,o.y-96);ctx.lineTo(o.x+70,o.y-168);
+ ctx.lineTo(o.x+o.w+26,o.y-168);ctx.lineTo(o.x+o.w+26,o.y+o.h+14);
+ ctx.lineTo(o.x-26,o.y+o.h+14);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(255,196,90,.35)';ctx.lineWidth=3;
+ for(let j=0;j<9;j++){ctx.beginPath();ctx.moveTo(o.x-20,o.y-70+j*52);ctx.lineTo(o.x+o.w+20,o.y-70+j*52);ctx.stroke()}
+ ctx.strokeStyle='#ffd76a';ctx.lineWidth=7;
+ ctx.beginPath();ctx.moveTo(o.x-26,o.y-96);ctx.lineTo(o.x+70,o.y-168);
+ ctx.lineTo(o.x+o.w+26,o.y-168);ctx.lineTo(o.x+o.w+26,o.y+o.h+14);
+ ctx.lineTo(o.x-26,o.y+o.h+14);ctx.closePath();ctx.stroke();
+ if(!inside){ctx.fillStyle='#ffe27a';ctx.font='900 44px sans-serif';ctx.textAlign='center';
+  ctx.shadowColor='#ff8c1a';ctx.shadowBlur=18;
+  ctx.fillText('📈 股票觀看室',o.x+o.w/2,o.y+120);ctx.shadowBlur=0;
+  ctx.fillStyle='#ffe9b8';ctx.font='900 27px sans-serif';
+  ctx.fillText('加權指數・成交量前10・查股價',o.x+o.w/2,o.y+166);
+  ctx.fillText('從右邊門走進去 →',o.x+o.w/2,o.y+212);}
+ ctx.restore();
+}
+let stockPanelTimer=null,stockSel=null;
+function stockQuoteRow(q,extra){
+ const fav=stockFavs().some(f=>f.code===q.code);
+ return '<div class="stkRow" data-code="'+q.code+'"><span class="stkCode">'+q.code+'</span>'
+  +'<span class="stkName">'+escHtml(q.name)+'</span>'
+  +'<span class="stkPrice" style="color:'+stkColor(q.change)+'">'+stkFmt(q.price)+'</span>'
+  +'<span style="color:'+stkColor(q.change)+'">'+(q.change>0?'▲':q.change<0?'▼':'')+stkFmt(Math.abs(q.change||0))+' ('+stkFmt(q.changePct,2)+'%)</span>'
+  +(extra||'')+'<button class="stkFav" data-fav="'+q.code+'" data-name="'+escHtml(q.name)+'">'+(fav?'⭐':'☆')+'</button></div>';
+}
+async function openStockPanel(fromPhone){
+ let el=$('officePanel');
+ if(!el){el=document.createElement('div');el.id='officePanel';document.body.appendChild(el)}
+ el.innerHTML='<div class="officeCard stockCard"><h2>'+(fromPhone?'📱 股票行動購':'📈 股票觀看室')+'</h2>'
+  +'<div id="stkIndex" class="stkIndex">行情載入中…</div>'
+  +'<canvas id="stkChart" width="640" height="180"></canvas>'
+  +'<div class="stkSearch"><input id="stkQ" placeholder="輸入代號或名稱，例 2330 / 台積電">'
+  +'<button class="btn primary" id="stkGo">查股價</button></div>'
+  +'<div id="stkResult"></div>'
+  +'<h3>⭐ 我的最愛</h3><div id="stkFavs"></div>'
+  +'<h3>🔥 成交量前10名</h3><div id="stkTop"></div>'
+  +'<div class="mgrNote" id="stkNote"></div>'
+  +'<button class="btn primary sitBtn" id="officeClose">'+(fromPhone?'關閉手機':'回賭城')+'</button></div>';
+ el.classList.add('on');sfx('click');
+ $('officeClose').onclick=()=>{closeOfficePanel();clearInterval(stockPanelTimer)};
+ const render=async()=>{
+  await fetchStockData(true);
+  const ix=stockData.index,ie=$('stkIndex');if(!ie)return;
+  ie.innerHTML=ix&&ix.price!=null
+   ?'台灣加權指數 <b style="color:'+stkColor(ix.change)+'">'+stkFmt(ix.price,2)+'</b> '
+    +'<span style="color:'+stkColor(ix.change)+'">'+(ix.change>0?'▲':'▼')+stkFmt(Math.abs(ix.change),2)
+    +' ('+stkFmt(ix.changePct,2)+'%)</span><br><small>開 '+stkFmt(ix.open,2)+' 高 '+stkFmt(ix.high,2)
+    +' 低 '+stkFmt(ix.low,2)+(ix.amount?' 成交金額約 '+stkFmt(ix.amount/100,0)+' 億':'')+'</small>'
+   :'行情載入中…';
+  const favs=stockFavs();
+  $('stkFavs').innerHTML=favs.length?favs.map(f=>{const q=stockData.favs[f.code];
+    return q?stockQuoteRow(q,'<span class="stkVol">量 '+stkFmt(q.volume,0)+'張</span>')
+     :'<div class="stkRow"><span class="stkCode">'+f.code+'</span><span class="stkName">'+escHtml(f.name)+'</span><span>載入中</span></div>'}).join('')
+   :'<div class="mgrNote">還沒有最愛，查到股票按 ☆ 加入</div>';
+  $('stkTop').innerHTML=stockData.top.length
+   ?stockData.top.map((q,i)=>stockQuoteRow(q,'<span class="stkVol">'+(i+1)+'. 量 '+stkFmt(q.volume,0)+'張</span>')).join('')
+   :'<div class="mgrNote">載入中…</div>';
+  $('stkNote').textContent='資料：臺灣證券交易所即時資訊（可能延遲）・更新 '
+   +(stockData.fetchedAt?new Date(stockData.fetchedAt).toLocaleTimeString('zh-TW'):'—')
+   +(stockData.err?'・'+stockData.err:'');
+  bindStockRows(el); drawStockChart(stockSel||'t00');
+ };
+ const search=async()=>{
+  const q=$('stkQ').value.trim();if(!q)return;
+  $('stkResult').innerHTML='<div class="mgrNote">查詢中…</div>';
+  const base=cloudBase()||'https://jj-casino.onrender.com';
+  try{const j=await(await fetch(base+'/api/stock/search?q='+encodeURIComponent(q))).json();
+   $('stkResult').innerHTML=(j.quotes&&j.quotes.length)
+    ?j.quotes.map(x=>stockQuoteRow(x,'<span class="stkVol">開'+stkFmt(x.open)+' 高'+stkFmt(x.high)+' 低'+stkFmt(x.low)+' 量'+stkFmt(x.volume,0)+'張</span>')).join('')
+    :'<div class="mgrNote">查不到「'+escHtml(q)+'」，換代號試試</div>';
+   if(j.quotes&&j.quotes[0]){stockSel=j.quotes[0].code;drawStockChart(stockSel)}
+  }catch(e){$('stkResult').innerHTML='<div class="mgrNote">連不上雲端查股價</div>'}
+  bindStockRows(el);
+ };
+ $('stkGo').onclick=search;
+ $('stkQ').onkeydown=e=>{if(e.key==='Enter')search()};
+ render();clearInterval(stockPanelTimer);
+ stockPanelTimer=setInterval(()=>{if(el.classList.contains('on'))render();else clearInterval(stockPanelTimer)},30000);
+}
+function openStockNpc(){
+ let el=$('officePanel');
+ if(!el){el=document.createElement('div');el.id='officePanel';document.body.appendChild(el)}
+ const bought=hasStockPhone(),enough=wallet.balance>=STOCK_PHONE_PRICE;
+ el.innerHTML='<div class="officeCard stockCard" style="text-align:center"><h2>🧑‍💼 股票行動購</h2>'
+  +'<div style="font-size:64px">📱📈</div>'
+  +(bought
+   ?'<div class="mgrNote" style="font-size:19px">你已經買了「股票行動購」！<br>右下手機隨時點開看加權指數、最愛、成交量前10、查股價。</div>'
+    +'<button class="btn primary sitBtn" id="stkNpcOpen">📱 開手機看股票</button>'
+   :'<div class="mgrNote" style="font-size:19px;line-height:1.7">老闆！買「<b>股票行動購</b>」，不用跑來股票觀看室，<br>'
+    +'右下出現手機，賭城各處隨時看股票！<br>'
+    +'一次性 <b>'+fmt(STOCK_PHONE_PRICE)+'</b>，買了永久使用。<br>'
+    +'你的錢包：<b>'+fmt(wallet.balance)+'</b>'+(enough?'':'<br><span style="color:#ff8a8a">錢不夠，還差 '+fmt(STOCK_PHONE_PRICE-wallet.balance)+'，先去贏一點再來！</span>')+'</div>'
+    +'<div id="stkNpcMsg" style="min-height:26px;color:#ff8a8a;font-weight:900"></div>'
+    +'<button class="btn primary sitBtn" id="stkNpcBuy"'+(enough?'':' disabled style="opacity:.45"')+'>✅ 購買股票行動購 '+fmt(STOCK_PHONE_PRICE)+'</button>')
+  +'<button class="btn sitBtn" id="officeClose">先不要</button></div>';
+ el.classList.add('on');sfx('click');
+ $('officeClose').onclick=closeOfficePanel;
+ const op=$('stkNpcOpen');if(op)op.onclick=()=>openStockPanel(true);
+ const bb=$('stkNpcBuy');if(bb)bb.onclick=()=>{
+  const r=buyStockPhone();
+  if(!r.ok){const m=$('stkNpcMsg');if(m)m.textContent='錢不夠，沒有扣款。錢包 '+fmt(wallet.balance);return}
+  sfx('win');coinBurst();renderPrompt();
+  toast('<div class="settleAmt win">📱 股票行動購</div>'
+   +'<div class="settleLabel">購買成功！右下手機出現了</div>'
+   +'<div class="settleFormula">一次性 '+fmt(STOCK_PHONE_PRICE)+'・錢包餘額 '+fmt(wallet.balance)+'</div>',5200);
+  openStockPanel(true);};
+}
+window.__openStockNpc=openStockNpc;
+function bindStockRows(el){
+ el.querySelectorAll('[data-fav]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();
+  const code=b.dataset.fav,name=b.dataset.name,favs=stockFavs();
+  const i=favs.findIndex(f=>f.code===code);
+  if(i>=0)favs.splice(i,1);else favs.push({code,name});
+  wallet.stockFavsAt=Date.now();saveWallet();sfx('click');openStockPanelRefresh(el)});
+ el.querySelectorAll('.stkRow[data-code]').forEach(r=>r.onclick=()=>{
+  stockSel=r.dataset.code;drawStockChart(stockSel)});
+}
+function openStockPanelRefresh(el){ // 切換最愛後重開面板刷新（保留搜尋結果不重查）
+ const res=$('stkResult')?$('stkResult').innerHTML:'';
+ openStockPanel().then(()=>{const r=$('stkResult');if(r&&res)r.innerHTML=res;
+  const e2=$('officePanel');if(e2)bindStockRows(e2)});
+}
+async function drawStockChart(code){
+ const cv=$('stkChart');if(!cv)return;
+ const base=cloudBase()||'https://jj-casino.onrender.com';
+ try{const j=await(await fetch(base+'/api/stock/chart?code='+encodeURIComponent(code))).json();
+  const pts=j.points||[];if(!pts.length)return;
+  const c=cv.getContext('2d'),W2=cv.width,H2=cv.height;
+  c.fillStyle='#101408';c.fillRect(0,0,W2,H2);
+  const prices=pts.map(p=>p.price),mn=Math.min(...prices),mx=Math.max(...prices),rg=(mx-mn)||1;
+  const up=prices[prices.length-1]>=(j.prevClose||prices[0]);
+  c.strokeStyle=up?'#ff4d4d':'#37e08a';c.lineWidth=3;c.beginPath();
+  pts.forEach((p,i)=>{const x=14+i/(pts.length-1||1)*(W2-28),y=14+(1-(p.price-mn)/rg)*(H2-44);
+   i?c.lineTo(x,y):c.moveTo(x,y)});
+  c.stroke();
+  c.fillStyle='#ffd76a';c.font='900 20px sans-serif';c.textAlign='left';
+  c.fillText((code==='t00'?'加權指數':code)+' 今日走勢 高 '+stkFmt(mx)+' 低 '+stkFmt(mn),14,H2-10);
+ }catch(e){}
+}
+
 /* ---- 監視器面板：6 鏡頭 ---- */
 const CCTV_CAMS=['🚪 門口街道','🎰 拉霸區','🀄 麻將區','🃏 撲克區','♟ 棋類區','🏮 入口大廳'];
 let cctvCam=0,cctvRaf=null;
@@ -1608,7 +1916,8 @@ function drawScene(ctx,vw,vh,time){
  // 深度排序：桌子/客人/玩家照 y 畫
  const ents=[];
  ents.push({y:OFFICE.y-20,fn:()=>drawOffice(ctx,time)});
- ALL.forEach(t=>{if(t.kind==='cctv'||t.kind==='manager')return;
+ ents.push({y:STOCK.y-20,fn:()=>drawStockRoom(ctx,time)});
+ ALL.forEach(t=>{if(t.kind==='cctv'||t.kind==='manager'||t.kind==='stock')return;
   ents.push({y:t.y,fn:()=>t.kind==='slot'?drawSlotMachine(ctx,t,time):t.kind==='wardrobe'?drawWardrobe(ctx,t,time):t.kind==='arena'?drawArenaDoor(ctx,t,time):t.kind==='board'?drawBoardSign(ctx,t,time):t.kind==='jukebox'?drawJukebox(ctx,t,time):t.kind==='statue'?drawStatue(ctx,t,time):t.kind==='portal'?drawPortal(ctx,t,time):drawTable(ctx,t,time)})});
  npcs.forEach(n=>ents.push({y:n.y,fn:()=>{
    drawPerson(ctx,n.x,n.y,0.92,n.color,n.phase,n.walk&&n.moving,n.face||1,false,n.seated,n);
@@ -1629,7 +1938,7 @@ function drawScene(ctx,vw,vh,time){
   ents.push({y:rp.dy,fn:()=>drawRemotePlayer(ctx,rp,time)});});
  ents.push({y:player.y,fn:()=>drawPlayer(ctx)});
  ents.sort((a,b)=>a.y-b.y).forEach(e=>e.fn());
- drawOfficeRoof(ctx,time); // 天花板：人在外面蓋住辦公室，進去變透明
+ drawOfficeRoof(ctx,time);drawStockRoof(ctx,time); // 天花板：人在外面蓋住，進去變透明
  ctx.restore();
  // 暗角
  const vg=ctx.createRadialGradient(vw/2,vh/2,vh*0.42,vw/2,vh/2,vh*0.85);
@@ -1732,6 +2041,7 @@ function step(dt,time){
  // 最近的桌
  let best=null,bd=1e9;
  ALL.forEach(t=>{if((t.kind==='cctv'||t.kind==='manager')&&!inOffice(player.x,player.y))return;
+  if(t.kind==='stock'&&!inStock(player.x,player.y))return;
   const d=Math.hypot(player.x-t.x,player.y-t.y);
   const range=Math.max(t.w,t.h)/2+175;
   if(d<range&&d<bd){bd=d;best=t}});
@@ -1743,6 +2053,7 @@ function drawCrispOverlay(ctx,vw,vh,time,scale){
  ctx.textAlign='center';
  ALL.forEach(t=>{
   if((t.kind==='cctv'||t.kind==='manager')&&!inOffice(player.x,player.y))return;
+  if(t.kind==='stock'&&!inStock(player.x,player.y))return;
   const sx=(t.x-cam.x)*scale,sy=(t.y-t.h/2-196-cam.y)*scale;
   if(sx<-180||sx>vw+180||sy<-90||sy>vh+90)return;
   const w=Math.max(104,196*scale),h=Math.max(38,48*scale);
@@ -2343,6 +2654,12 @@ function renderPrompt(){
  }else if(t.kind==='cctv'){
   h+='<div class="promptNote">6 個監視鏡頭：門口街道／拉霸區／麻將區／撲克區／棋類區／入口大廳</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🖥️ 看監視器</button>';
+ }else if(t.id==='stock-npc'){
+  h+='<div class="promptNote">'+(hasStockPhone()?'股票行動購已開通，右下手機隨時看股票':'一次性 '+fmt(STOCK_PHONE_PRICE)+'，買完右下出現手機隨時看股票')+'</div>'
+   +'<button class="btn primary sitBtn" id="sitBtn">🧑‍💼 跟營業員講話</button>';
+ }else if(t.kind==='stock'){
+  h+='<div class="promptNote">台灣加權指數・成交量前10名・查現在股價・我的最愛</div>'
+   +'<button class="btn primary sitBtn" id="sitBtn">📈 看行情</button>';
  }else if(t.kind==='manager'){
   h+='<div class="promptNote">主管會告訴你哪一台機台賠最多錢、建議怎麼調整倍率</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🧑‍💼 跟主管講話</button>';
@@ -2607,7 +2924,7 @@ async function cloudSyncNow(force){
     cloudSyncNow._creditCheckAt=Date.now();
     const ca=await cloudAuth(curName,_pw,{balance:Math.round(wallet.balance),
      skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed,
-     credits:walletCreditIds(wallet)});
+     credits:walletCreditIds(wallet),stockFavs:stockFavs(),stockFavsAt:wallet.stockFavsAt||0,stockPhone:!!wallet.stockPhone,stockPhoneAt:wallet.stockPhoneAt||0});
     if(ca&&ca.ok){
      if(ca.token)markAuthed(curName,ca.token);
      const grants=[...(ca.creditsGranted||[]),...(ca.creditsAlready||[])];
@@ -2618,6 +2935,11 @@ async function cloudSyncNow(force){
       else if(ca.player)cloudProfilesCache.push(ca.player);}}}
    const decision=force&&hasRealWallet(wallet)&&(!mine||isPlaceholderWallet(mine.balance,mine.stats))
      ?'upload':mergeWalletDecision(wallet,mine);
+   if(mine&&mine.stockPhone&&!wallet.stockPhone){wallet.stockPhone=true;wallet.stockPhoneAt=mine.stockPhoneAt||Date.now();
+    try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){} updateStockPhoneBtn()}
+   if(mine&&Array.isArray(mine.stockFavs)&&(mine.stockFavsAt||0)>(wallet.stockFavsAt||0)){
+    wallet.stockFavs=mine.stockFavs;wallet.stockFavsAt=mine.stockFavsAt; // 最愛跟著帳號走
+    try{localStorage.setItem('casinoProfilesV1',JSON.stringify(profiles))}catch(e){}}
    if(decision==='adopt'&&mine){ // 別台真的較新才帶回來
     wallet.balance=mine.balance;if(mine.skin)wallet.skin=mine.skin;
     if(mine.stats)wallet.stats=mine.stats;
@@ -2629,13 +2951,13 @@ async function cloudSyncNow(force){
      const resp=await fetch(base+'/api/profile',{method:'POST',
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name:curName,skin:wallet.skin||'jj',balance:Math.round(wallet.balance),
-       stats:wallet.stats||null,credits:walletCreditIds(wallet),ts,authToken:authToken||undefined})});
+       stats:wallet.stats||null,credits:walletCreditIds(wallet),stockFavs:stockFavs(),stockFavsAt:wallet.stockFavsAt||0,stockPhone:!!wallet.stockPhone,stockPhoneAt:wallet.stockPhoneAt||0,ts,authToken:authToken||undefined})});
      return {resp,ts}};
     let {resp,ts}=await upload();
     if(resp.status===401){ // v2.9.9 token失效/雲端清空重建：用本場密碼重新登入再上傳本機
      let pw='';try{pw=sessionStorage.getItem('casinoPw')||''}catch(e){}
      if(pw){const ca=await cloudAuth(curName,pw,
-       {balance:Math.round(wallet.balance),skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed,credits:walletCreditIds(wallet)});
+       {balance:Math.round(wallet.balance),skin:wallet.skin||'jj',stats:wallet.stats||null,welcomed:!!wallet.welcomed,credits:walletCreditIds(wallet),stockFavs:stockFavs(),stockFavsAt:wallet.stockFavsAt||0,stockPhone:!!wallet.stockPhone,stockPhoneAt:wallet.stockPhoneAt||0});
       if(ca&&ca.ok&&ca.token){markAuthed(curName,ca.token);
        applyCreditGrants([...(ca.creditsGranted||[]),...(ca.creditsAlready||[])],hasRealWallet(wallet));
        ({resp,ts}=await upload())}}}
@@ -2873,7 +3195,7 @@ function renameSelf(raw){
  try{const base=cloudBase();
   if(base)fetch(base+'/api/profile',{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({name,renamedFrom:oldName,skin:wallet.skin||'jj',
-    balance:Math.round(wallet.balance),stats:wallet.stats||null,credits:walletCreditIds(wallet),ts:wallet.updatedAt,authToken:authToken||undefined})})
+    balance:Math.round(wallet.balance),stats:wallet.stats||null,credits:walletCreditIds(wallet),stockFavs:stockFavs(),stockFavsAt:wallet.stockFavsAt||0,stockPhone:!!wallet.stockPhone,stockPhoneAt:wallet.stockPhoneAt||0,ts:wallet.updatedAt,authToken:authToken||undefined})})
    .then(r=>r.json()).then(j=>{if(j&&j.token)markAuthed(name,j.token);cloudSyncNow(false)}).catch(()=>{})}catch(e){}
  saveWallet();updateWalletHUD(); // 新名字快照同步主機＋雲端
  toast('<div class="settleLabel">✏️ 改名成功：'+escHtml(name)+'</div>'
@@ -3078,6 +3400,8 @@ function sitDown(t){
   const b=$('modeOnline');if(b)b.click();return}
  if(t.kind==='cctv'){openOfficeCctv();return}
  if(t.kind==='manager'){openManager();return}
+ if(t.id==='stock-npc'){openStockNpc();return}
+ if(t.kind==='stock'){openStockPanel();return}
  if(t.kind==='portal'){
   if(t.url){try{window.open(t.url,'_blank')}catch(e){location.href=t.url}
    toast('<div class="settleLabel">🌀 傳送門</div><div class="settleFormula">去玩'+t.name+'了，回賭城錢包不變</div>',3600)}
@@ -3529,7 +3853,7 @@ function nameEntry(mode){
   const ca=await cloudAuth(name,pw,_localProf&&hasRealWallet(_localProf)
    ?{balance:Math.round(_localProf.balance),skin:_localProf.skin||'jj',
      stats:_localProf.stats||null,welcomed:!!_localProf.welcomed,
-     credits:walletCreditIds(_localProf)}:null);
+     credits:walletCreditIds(_localProf),stockFavs:Array.isArray(_localProf.stockFavs)?_localProf.stockFavs:[],stockFavsAt:_localProf.stockFavsAt||0,stockPhone:!!_localProf.stockPhone,stockPhoneAt:_localProf.stockPhoneAt||0}:null);
   if(ca&&!ca.ok){fail(ca.error);return}
   if(!ca){const lc=await localPwCheck(name,pw);
    if(!lc.ok){fail(lc.error);return}}
@@ -3548,6 +3872,7 @@ function nameEntry(mode){
   // v2.9.9 雲端剛重建/佔位50000而本機有真錢包：標待同步補傳，絕不採雲端金額
   if(existed&&hasRealWallet(wallet)&&ca&&ca.player
      &&isPlaceholderWallet(ca.player.balance,ca.player.stats))wallet.pendingSync=true;
+  if(ca&&ca.player&&ca.player.stockPhone&&!wallet.stockPhone){wallet.stockPhone=true;wallet.stockPhoneAt=ca.player.stockPhoneAt||Date.now()}
   const _creditGrants=ca?[...(ca.creditsGranted||[]),...(ca.creditsAlready||[])]:[];
   if(ca&&ca.player&&typeof ca.player.balance==='number'
      &&(ca.player.ts||0)>(wallet.updatedAt||0)&&!existed&&!ca.isNew
@@ -3609,6 +3934,7 @@ function bindCasino(){
   lastTap=now;
   const r=cv.getBoundingClientRect(),scale=effScale(r.width);
   const wx=cam.x+(e.clientX-r.left)/scale,wy=cam.y+(e.clientY-r.top)/scale;
+  if(inStock(player.x,player.y)&&Math.hypot(wx-stockNpc.x,wy-(stockNpc.y-90))<150){openStockNpc();return} // 點營業員本人
   player.path=findPath(player.x,player.y,wx,wy);player.dest=player.path?player.path[player.path.length-1]:null;
  });
  cv.addEventListener('pointermove',e=>{

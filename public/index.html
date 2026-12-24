@@ -1831,10 +1831,29 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 @keyframes crownBob{from{transform:translateX(-50%) rotate(-9deg) translateY(0)}to{transform:translateX(-50%) rotate(-4deg) translateY(-6px)}}
 .boardAvaWrap{display:flex;flex-direction:column;align-items:center;gap:1px;flex:0 0 auto}
 .boardCrowns{font-size:12px;line-height:1.1;letter-spacing:-3px;white-space:nowrap}
+#stockPhoneBtn{position:fixed;right:14px;bottom:88px;z-index:95;width:76px;height:76px;border-radius:22px;
+ border:3px solid #ffd76a;background:linear-gradient(180deg,#26324a,#101408);color:#ffe27a;font-size:34px;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;cursor:pointer;
+ box-shadow:0 10px 26px rgba(0,0,0,.55),0 0 18px rgba(255,215,106,.45)}
+#stockPhoneBtn span{font-size:15px;font-weight:900;line-height:1}
+#stockPhoneBtn:active{transform:scale(.94)}
+@media(max-width:640px){#stockPhoneBtn{right:10px;bottom:204px;width:68px;height:68px;font-size:30px}}
 #officePanel{position:fixed;inset:0;z-index:96;display:none;background:rgba(10,6,16,.82)}
 #officePanel.on{display:flex;align-items:center;justify-content:center}
 .officeCard{width:min(96vw,680px);max-height:96dvh;overflow-y:auto;background:linear-gradient(180deg,#2c2138,#1a1226);color:#ffe9b8;border:4px solid #c99a5b;border-radius:20px;padding:16px;box-sizing:border-box;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.7)}
 .officeCard h2{margin:2px 0 10px;font-size:27px}
+.stockCard{width:min(96vw,760px);text-align:left}
+.stockCard h2,.stockCard h3{text-align:center}
+.stkIndex{font-size:24px;text-align:center;line-height:1.5}
+#stkChart{width:100%;height:auto;border:3px solid #8a6a3a;border-radius:10px;background:#101408}
+.stkSearch{display:flex;gap:8px;margin:10px 0}
+.stkSearch input{flex:1;min-height:50px;font-size:17px;border-radius:12px;border:2px solid #c99a5b;padding:0 12px;min-width:0}
+.stkRow{display:flex;gap:10px;align-items:center;padding:9px 10px;border-bottom:1px solid rgba(201,154,91,.35);font-size:16px;cursor:pointer;flex-wrap:wrap}
+.stkCode{font-weight:900;color:#ffd76a;min-width:64px}
+.stkName{font-weight:700;min-width:90px}
+.stkPrice{font-weight:900;font-size:19px}
+.stkVol{opacity:.85;font-size:14px;margin-left:auto}
+.stkFav{background:none;border:0;font-size:24px;cursor:pointer;padding:2px 6px}
 #cctvCanvas{width:100%;aspect-ratio:16/9;background:#000;border:4px solid #555;border-radius:12px;image-rendering:pixelated;box-sizing:border-box}
 .cctvBtns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .cctvBtns button{min-height:54px;font-size:17px;font-weight:900;border-radius:12px;border:3px solid #c99a5b;background:#3a2a4a;color:#ffe9b8}
@@ -2131,12 +2150,12 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.17</div>
-<script src="qrcode.min.js?v=306"></script>
-<script src="games.js?v=306"></script>
-<script src="app.js?v=306"></script>
-<script src="mahjong.js?v=306"></script>
-<script src="poker.js?v=306"></script>
-<script src="hls.min.js?v=306"></script>
-<script src="casino.js?v=306"></script>
+<div id="version">v2.9.19</div>
+<script src="qrcode.min.js?v=308"></script>
+<script src="games.js?v=308"></script>
+<script src="app.js?v=308"></script>
+<script src="mahjong.js?v=308"></script>
+<script src="poker.js?v=308"></script>
+<script src="hls.min.js?v=308"></script>
+<script src="casino.js?v=308"></script>
 </body></html>
