@@ -482,7 +482,7 @@ const server = http.createServer(async (req, res) => {
     if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
     const clamp=v=>Math.max(0,Math.min(2,v==null||isNaN(Number(v))?1:Number(v)));
-    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire','blackjack']; // v2.9.35 21點倍率
+    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire','blackjack','dicebig','dicesum','dicetriple']; // v2.9.38 骰子三台倍率
     db.payoutRates = { ts:Date.now() };
     keys.forEach(k=>db.payoutRates[k]=clamp(body[k])); // v2.9.33 所有機台倍率 0%–200%
     saveDb(); broadcast();

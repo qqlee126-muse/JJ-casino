@@ -1559,6 +1559,43 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
  .bjCard{width:clamp(40px,13dvh,64px)}
  .bjBigBtn{min-height:46px}
 }
+
+/* v2.9.38 骰子三台：滿版一屏不捲，手機/iPad/電腦同版 */
+#diceScreen{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;z-index:46;
+ padding:58px 10px 10px;box-sizing:border-box;
+ background:radial-gradient(900px 560px at 50% -10%,#7a1f3a,#3d0f1e 60%,#240812)}
+#diceScreen.hidden{display:none!important}
+.diceCab{height:100%;max-width:min(96vw,860px);margin:0 auto;display:flex;flex-direction:column;
+ align-items:center;justify-content:space-between;gap:6px;overflow:hidden;
+ background:linear-gradient(180deg,rgba(90,20,45,.92),rgba(48,10,26,.96));
+ border:4px solid #ffd76a;border-radius:22px;padding:10px 12px;box-sizing:border-box;
+ box-shadow:inset 0 0 0 3px rgba(0,0,0,.35),0 10px 30px rgba(0,0,0,.5)}
+.diceTray{display:flex;gap:14px;justify-content:center;padding:12px 22px;border-radius:18px;
+ background:radial-gradient(ellipse at center,#1d7a4a,#0f5132 75%);border:3px solid #ffd76a;
+ box-shadow:inset 0 6px 18px rgba(0,0,0,.55)}
+.diceFace{width:clamp(58px,11dvh,92px);aspect-ratio:1;background:linear-gradient(160deg,#fff,#f0ead8);
+ border:2px solid #999;border-radius:16%;box-shadow:0 6px 12px rgba(0,0,0,.5);
+ display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:12%;box-sizing:border-box}
+.diceFace i{border-radius:50%;align-self:center;justify-self:center;width:78%;aspect-ratio:1}
+.diceFace i.on{background:#1a1a1a;box-shadow:inset 0 2px 3px rgba(255,255,255,.5)}
+.diceFace i.on.red{background:#c02718}
+.diceFace.rolling{animation:diceShake .11s infinite alternate}
+@keyframes diceShake{from{transform:rotate(-7deg) translateY(-3px)}to{transform:rotate(7deg) translateY(3px)}}
+.dicePickRow{display:flex;gap:12px;width:100%;max-width:560px}
+.dicePickGrid{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;width:100%;max-width:640px}
+.dicePickGrid.triple{grid-template-columns:repeat(3,1fr);max-width:560px}
+.dicePick{min-height:52px;font-size:clamp(16px,2.8dvh,22px);font-weight:900;border-radius:14px;padding:6px 4px}
+.dicePick small{display:block;font-size:11px;opacity:.85;font-weight:800}
+.dicePick.big{flex:1;min-height:72px;font-size:clamp(24px,4.5dvh,34px)}
+.dicePick.wide{grid-column:1/-1}
+.dicePick.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400;border-color:#fff2c0;
+ box-shadow:0 0 0 3px rgba(255,215,106,.55),0 4px 10px rgba(0,0,0,.4)}
+.diceRollBtn{max-width:420px;width:100%}
+@media(orientation:landscape) and (max-height:560px){
+ #diceScreen{padding-top:52px}
+ .diceFace{width:clamp(46px,15dvh,70px)}
+ .dicePick{min-height:42px}.dicePick.big{min-height:52px}
+}
 </style>
 <style>
 #mpJoinBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:90;display:none;
@@ -2080,7 +2117,7 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
  .slotTenList div{font-size:12.5px!important;padding:2px 4px!important}
  .coinTray{display:none!important}
  /* 21點/棋/麻將/牌類：頂部留白縮小，內容依高度縮 */
- #bjScreen{padding:52px 6px 6px!important}
+ #bjScreen,#diceScreen{padding:52px 6px 6px!important}
  .bjBigBtn{min-height:50px!important}
  #gameScreen,#mahjongScreen,#pokerScreen,#campaignScreen,#cupScreen{padding:52px 6px 6px!important}
  /* 廣播橫幅：移到錢包下方緊湊版，有X可關，不蓋底部按鈕 */
@@ -2118,6 +2155,7 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div id="slotScreen" class="hidden"></div>
 <div id="mariScreen" class="hidden"></div>
 <div id="bjScreen" class="hidden"></div>
+<div id="diceScreen" class="hidden"></div>
 <div id="arenaScreen" class="hidden"></div>
 <div id="app">
  <div id="lobby">
@@ -2284,12 +2322,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.37</div>
-<script src="qrcode.min.js?v=2937"></script>
-<script src="games.js?v=2937"></script>
-<script src="app.js?v=2937"></script>
-<script src="mahjong.js?v=2937"></script>
-<script src="poker.js?v=2937"></script>
-<script src="hls.min.js?v=2937"></script>
-<script src="casino.js?v=2937"></script>
+<div id="version">v2.9.38</div>
+<script src="qrcode.min.js?v=2938"></script>
+<script src="games.js?v=2938"></script>
+<script src="app.js?v=2938"></script>
+<script src="mahjong.js?v=2938"></script>
+<script src="poker.js?v=2938"></script>
+<script src="hls.min.js?v=2938"></script>
+<script src="casino.js?v=2938"></script>
 </body></html>
