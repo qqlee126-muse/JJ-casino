@@ -1635,7 +1635,7 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 .beyPick.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400;border-color:#fff2c0;
  box-shadow:0 0 0 3px rgba(255,215,106,.55),0 4px 10px rgba(0,0,0,.4)}
 .beyLaunch{max-width:460px;width:100%}
-/* v2.9.46 PvP模式切換/對手頭像 */
+/* v2.9.47 PvP模式切換/對手頭像 */
 .beyModes{display:flex;gap:8px;width:100%;max-width:520px}
 .beyModeBtn{flex:1;min-height:42px;border-radius:999px;font-weight:900;font-size:16px}
 .beyModeBtn.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400}
@@ -1650,6 +1650,34 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 @media(orientation:landscape) and (max-height:560px){
  #beyScreen{padding-top:52px}.beyGrid{max-height:20dvh}.beyPick{min-height:44px}}
 
+/* v2.9.47 自由組裝/四項數值/藍紅分隊 */
+.beySide.blue{border-color:#3a8aff;box-shadow:inset 0 0 0 2px rgba(36,112,224,.55)}
+.beySide.red{border-color:#ff5a4a;box-shadow:inset 0 0 0 2px rgba(226,59,59,.55)}
+.beyDot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;border:2px solid #fff;vertical-align:-1px}
+.beyDot.blue{background:#2470e0}.beyDot.red{background:#e23b3b}
+.beyCombo{font-weight:900;font-size:clamp(13px,2.2dvh,18px);color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.beyScore .blue{color:#5aa2ff}.beyScore .red{color:#ff7a6a}
+.beyStats{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;margin-top:3px}
+.beyStat{display:flex;align-items:center;gap:5px;font-size:11px;font-weight:900;color:#dbe9ff}
+.beyStat span{flex:0 0 44px;text-align:right}
+.beyStat i{flex:1;height:8px;background:rgba(255,255,255,.16);border-radius:99px;overflow:hidden}
+.beyStat i b{display:block;height:100%;border-radius:99px}
+.beyStat em{flex:0 0 26px;font-style:normal;color:#ffe27a}
+.beyStats.mini .beyStat{font-size:10px}.beyStats.mini .beyStat span{flex-basis:38px}
+.beyBuild{width:100%;background:rgba(0,0,0,.32);border:2px solid rgba(255,215,106,.55);border-radius:14px;padding:5px 10px;box-sizing:border-box}
+.beyBuildName{font-weight:900;color:#ffe9b8;font-size:clamp(14px,2.4dvh,19px)}
+.beyStockBtn{min-height:30px;padding:2px 12px;border-radius:999px;font-weight:900;font-size:13px}
+.beyPartTabs{display:flex;gap:6px;width:100%;max-width:520px}
+.beyPartTab{flex:1;min-height:40px;border-radius:999px;font-weight:900;font-size:16px}
+.beyPartTab.on{background:linear-gradient(180deg,#ffd76a,#e8a020);color:#4a2400}
+.beyGrid{max-height:19dvh}
+@media(max-width:560px){.beyGrid{max-height:15dvh}.beyStats.mini{grid-template-columns:1fr 1fr;gap:1px 6px}.beyStats.mini .beyStat{font-size:9px}.beyStats.mini .beyStat span{flex-basis:30px}.beySideSub{display:none}}
+@media(orientation:landscape) and (max-height:560px){.beyGrid{max-height:13dvh}.beyStats.mini .beyStat{font-size:9px}}
+
+.beyGrid{flex:0 1 auto;min-height:54px}
+.beyArenaWrap{min-height:150px}
+.beyCab{gap:3px}
+@media(max-width:560px){.beyPoints{display:none}.beySideAva{display:none}.beyModeBtn{min-height:34px}.beyPartTab{min-height:34px}.beyFilter{min-height:32px}.beyBuild{padding:3px 8px}}
 /* v2.9.43 J幣股票比賽 */
 .sgSummary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}
 .sgSummary span{background:rgba(255,233,184,.09);border:2px solid rgba(255,215,106,.5);border-radius:12px;padding:8px;font-size:14px;text-align:center}
@@ -2397,12 +2425,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.46</div>
-<script src="qrcode.min.js?v=2946"></script>
-<script src="games.js?v=2946"></script>
-<script src="app.js?v=2946"></script>
-<script src="mahjong.js?v=2946"></script>
-<script src="poker.js?v=2946"></script>
-<script src="hls.min.js?v=2946"></script>
-<script src="casino.js?v=2946"></script>
+<div id="version">v2.9.47</div>
+<script src="qrcode.min.js?v=2947"></script>
+<script src="games.js?v=2947"></script>
+<script src="app.js?v=2947"></script>
+<script src="mahjong.js?v=2947"></script>
+<script src="poker.js?v=2947"></script>
+<script src="hls.min.js?v=2947"></script>
+<script src="casino.js?v=2947"></script>
 </body></html>

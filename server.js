@@ -16,7 +16,8 @@ let db = { players: {}, records: [] };
 async function loadDb() {
   if (UP_URL && UP_TOK) {
     try {
-      const r = await fetch(UP_URL + '/get/jj-casino-db', { headers: { Authorization: 'Bearer ' + UP_TOK } });
+      const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),8000);
+      let r; try{ r = await fetch(UP_URL + '/get/jj-casino-db', { headers: { Authorization: 'Bearer ' + UP_TOK }, signal:_c.signal }); }finally{ clearTimeout(_t); }
       const j = await r.json();
       if (j && j.result) db = JSON.parse(j.result);
       console.log('loaded from Upstash, players:', Object.keys(db.players).length);
@@ -33,9 +34,10 @@ let dbGen=0, savedGen=0, saveChain=Promise.resolve();
 async function writeDbOnce(gen){
   const payload=JSON.stringify(db);
   if (UP_URL && UP_TOK) {
-    const r=await fetch(UP_URL + '/set/jj-casino-db', {
+    const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),8000); // v2.9.47 存雲端逾時不卡死成交/載入
+    let r; try{ r=await fetch(UP_URL + '/set/jj-casino-db', {
       method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload) });
+      body: JSON.stringify(payload), signal:_c.signal }); }finally{ clearTimeout(_t); }
     if(!r.ok) throw new Error('upstash '+r.status);
   } else {
     fs.writeFileSync(DATA, payload);
@@ -378,17 +380,19 @@ function readBody(req) {
 
 /* v2.9.18 股票觀看室：證交所即時報價代理（快取20秒節流，抓不到回最後一份＋時間，不編假數字） */
 const stockCache=new Map(); let stockListCache={at:0,list:[]};
+async function fetchT(url,opts,ms){ const c=new AbortController(); const t=setTimeout(()=>c.abort(),ms||6000);
+ try{ return await fetch(url,Object.assign({},opts||{},{signal:c.signal})); }finally{ clearTimeout(t); } } // v2.9.47 外部抓價逾時，不無限轉
 const num=v=>{const n=parseFloat(String(v==null?'':v).replace(/,/g,''));return isFinite(n)?n:null};
 async function twseQuotes(codes){ // codes: ['t00','2330',...] 上市 tse_、上櫃 otc_ 都試
   const key=codes.join(','); const hit=stockCache.get(key);
   if(hit&&Date.now()-hit.at<20000)return hit.data;
   const ex=codes.flatMap(c=>c==='t00'?['tse_t00.tw']:['tse_'+c+'.tw','otc_'+c+'.tw']).join('|');
   try{
-    const r=await fetch('https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch='+encodeURIComponent(ex)+'&json=1&delay=0',
-      {headers:{'User-Agent':'Mozilla/5.0','Referer':'https://mis.twse.com.tw/stock/fibest.jsp'}});
+    const r=await fetchT('https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch='+encodeURIComponent(ex)+'&json=1&delay=0',
+      {headers:{'User-Agent':'Mozilla/5.0','Referer':'https://mis.twse.com.tw/stock/fibest.jsp'}},6000);
     const j=await r.json(); const byCode={};
     (j.msgArray||[]).forEach(m=>{ if(!m.c||byCode[m.c])return;
-      const price=num(m.z)!==null?num(m.z):num(m.pz), prev=num(m.y);
+      const prev=num(m.y); const price=num(m.z)!==null?num(m.z):(num(m.pz)!==null?num(m.pz):prev); // 盤後/無成交用昨收當最後價，不編假價
       byCode[m.c]={code:m.c,name:m.n||m.c,price,prev,
         change:(price!==null&&prev!==null)?+(price-prev).toFixed(2):null,
         changePct:(price!==null&&prev)?+((price-prev)/prev*100).toFixed(2):null,
@@ -404,8 +408,8 @@ async function stockTopVolume(){ // 成交量前10：證交所排行名單＋今
   const hit=stockCache.get('__top10');
   if(hit&&Date.now()-hit.at<60000)return hit.data;
   try{
-    const r=await fetch('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX20?response=json',
-      {headers:{'User-Agent':'Mozilla/5.0'}});
+    const r=await fetchT('https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX20?response=json',
+      {headers:{'User-Agent':'Mozilla/5.0'}},6000);
     const j=await r.json();
     const codes=(j.data||[]).map(row=>String(row[1])).filter(Boolean).slice(0,20);
     const q=await twseQuotes(codes);
@@ -419,8 +423,8 @@ async function stockSearch(q){ q=String(q||'').trim(); if(!q)return [];
   if(/^[0-9A-Za-z]{4,6}$/.test(q)){ const d=await twseQuotes([q.toUpperCase()]);
     if(d.quotes.length)return d.quotes; }
   if(Date.now()-stockListCache.at>12*3600*1000||!stockListCache.list.length){
-    try{ const r=await fetch('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL',
-        {headers:{'User-Agent':'Mozilla/5.0'}});
+    try{ const r=await fetchT('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL',
+        {headers:{'User-Agent':'Mozilla/5.0'}},8000);
       const j=await r.json();
       stockListCache={at:Date.now(),list:(j||[]).map(x=>({code:x.Code,name:x.Name}))};
     }catch(e){} }
@@ -433,8 +437,8 @@ async function stockChart(code){ // Yahoo 日內走勢（指數 ^TWII、個股 c
   if(hit&&Date.now()-hit.at<60000)return hit.data;
   const syms=code==='t00'?['%5ETWII']:[code+'.TW',code+'.TWO'];
   for(const sym of syms){ try{
-    const r=await fetch('https://query1.finance.yahoo.com/v8/finance/chart/'+sym+'?range=1d&interval=5m',
-      {headers:{'User-Agent':'Mozilla/5.0'}});
+    const r=await fetchT('https://query1.finance.yahoo.com/v8/finance/chart/'+sym+'?range=1d&interval=5m',
+      {headers:{'User-Agent':'Mozilla/5.0'}},6000);
     const j=await r.json(), res=j&&j.chart&&j.chart.result&&j.chart.result[0];
     if(!res||!res.timestamp)continue;
     const closes=(res.indicators.quote[0]||{}).close||[];
@@ -463,7 +467,9 @@ function sgAccount(name){ const g=sgDb(),k=norm(name);
   return g.accounts[k]; }
 function sgSeedRand(seed){ let a=0; for(const c of seed)a=(Math.imul(a,31)+c.charCodeAt(0))|0;
   return ()=>{ a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296; }; }
+let sgAiTryAt=0;
 async function sgEnsureAi(){ const g=sgDb(); if(Object.keys(g.ai).length>=SG_AI_NAMES.length)return;
+  if(Date.now()-sgAiTryAt<60000)return; sgAiTryAt=Date.now(); // 抓不到價60秒後再試，不卡排行榜
   const q=await twseQuotes(SG_AI_POOL); const byCode={}; q.quotes.forEach(x=>{if(x.price>0)byCode[x.code]=x});
   const codes=Object.keys(byCode); if(codes.length<5)return; // 抓不到真股價就不建，不編假價
   SG_AI_NAMES.forEach(nm=>{ const k=norm(nm); if(g.ai[k])return;
@@ -482,9 +488,10 @@ async function sgEnsureAi(){ const g=sgDb(); if(Object.keys(g.ai).length>=SG_AI_
   saveDb(); }
 async function sgQuotesFor(accs){ const codes=new Set();
   accs.forEach(a=>Object.keys(a.holdings||{}).forEach(c=>codes.add(c)));
-  const list=[...codes], byCode={};
-  for(let i=0;i<list.length;i+=25){ const q=await twseQuotes(list.slice(i,i+25));
-    q.quotes.forEach(x=>byCode[x.code]=x); }
+  const list=[...codes], byCode={}, batches=[];
+  for(let i=0;i<list.length;i+=25)batches.push(list.slice(i,i+25));
+  (await Promise.all(batches.map(b=>twseQuotes(b).catch(()=>({quotes:[]})))) )
+    .forEach(q=>q.quotes.forEach(x=>byCode[x.code]=x));
   return byCode; }
 function sgView(acc,byCode){ let mv=0; const holdings=Object.values(acc.holdings||{}).map(h=>{
     const q=byCode[h.code], price=q&&q.price!=null?q.price:h.avgCost;
@@ -505,7 +512,7 @@ async function sgRank(){ await sgEnsureAi(); const g=sgDb();
   const rows=accs.map(a=>{ const v=sgView(a,byCode); sgSnapshot(a,v.total);
     return sgView(a,byCode); }).sort((a,b)=>b.total-a.total);
   rows.forEach((r,i)=>r.rank=i+1);
-  return {rows,started:Date.now()>=SG_START,startAt:SG_START,init:SG_INIT}; }
+  return {rows,started:Date.now()>=SG_START,startAt:SG_START,init:SG_INIT,fetchedAt:Date.now()}; }
 
 
 /* ===== v2.9.46 戰鬥陀螺X 玩家vs玩家（雲端配對/房間，伺服器判定） =====
@@ -638,13 +645,98 @@ const BEY_CONFIGS=BEY_RAW.map((r,i)=>{
   blade:r[0]+'刃',ratchet:r[5],bit:r[6],atk:v(base[0]),def:v(base[1]),sta:v(base[2]),
   color:r[7],color2:'#ffd76a',teeth:r[8],
   desc:r[4]==='攻擊型'?'爆發高、持久低':r[4]==='防禦型'?'守中央最穩':r[4]==='持久型'?'轉最久':'攻防持久平均'};});
+/* v2.9.47 自由組裝：固鎖(棘輪 Ratchet)＋軸心(Bit)真實型號，可拆開分裝。
+   固鎖：突起數=爆裂抗性/重量，高度50/55低=攻擊、60標準、70/80/85高=持久防禦。
+   軸心照真實特性：F平頭攻擊移動/N針防禦/O圓珠持久/B圓球持久/DB圓盤圓球持久/GF齒輪平頭極限加速。 */
+const BEY_RATCHET_CODES=['0-70','0-80','1-60','1-70','1-80','2-60','2-70','2-80','3-50','3-60','3-70','3-80','3-85','4-50','4-55','4-60','4-70','4-80','5-60','5-70','5-80','6-60','6-80','7-60','7-70','7-80','9-60','9-70','9-80','M-65','M-85','S6-60','R4-55','B6-80','T4-70','C9-70','D5-70','GV8-70','M3-85'];
+function beyRatchetInfo(code){
+ if(code==='M-65')return{code,atk:6,def:8,sta:2,burst:10,weight:9,desc:'金屬固鎖・重・爆裂抗性高'};
+ if(code==='M-85')return{code,atk:2,def:10,sta:8,burst:12,weight:10,desc:'金屬固鎖・高・防禦持久'};
+ const m=String(code||'').match(/(\d+)-(\d+)$/);
+ if(!m)return{code:'4-60',atk:0,def:0,sta:0,burst:0,weight:5,desc:'標準固鎖'};
+ const n=+m[1],h=+m[2];
+ const burstByN={0:4,1:-12,2:-7,3:-3,4:0,5:3,6:6,7:8,8:10,9:13};
+ return{code,atk:Math.round((60-h)*0.28+(n<=3?4:n>=7?-3:0)),
+  def:Math.round((h-60)*0.16+(n>=5?4:n<=2?-3:0)),
+  sta:Math.round((h-60)*0.30+(n>=5?2:0)),
+  burst:burstByN[n]!=null?burstByN[n]:0,
+  weight:Math.max(2,Math.min(10,Math.round(n*0.7+(h-50)/12))),
+  desc:(h<=55?'低重心・攻擊':h>=80?'高・持久防禦':h===70?'中高・平衡':'標準高度')+'・突起'+n+(n>=7?'・爆裂抗性高':n<=2?'・爆裂抗性低':'')};
+}
+const BEY_RATCHETS=BEY_RATCHET_CODES.map(beyRatchetInfo);
+/* 軸心：[代號,中文名,攻,防,持,爆裂抗性,走位,說明] */
+const BEY_BITS=[
+ ['F','平頭軸',14,-6,-10,-4,'flat','全速移動攻擊'],['LF','低平頭軸',15,-5,-9,-2,'flat','低重心攻擊'],
+ ['UF','上平頭軸',13,-4,-8,-2,'flat','高位平頭攻擊'],['FF','自由平頭軸',13,-3,-6,0,'flat','自由旋轉平頭'],
+ ['GF','齒輪平頭軸',16,-6,-11,-3,'gear','齒輪軌道極限加速'],['R','突進軸',12,-4,-7,-2,'flat','連續突進'],
+ ['LR','左突進軸',12,-4,-7,0,'flat','左旋突進'],['A','加速軸',13,-5,-8,-3,'flat','加速衝刺'],
+ ['V','加速軸',13,-5,-8,-2,'flat','CX加速'],['C','旋風軸',11,-3,-6,-2,'flat','旋風移動'],
+ ['LC','左旋風軸',11,-3,-6,0,'flat','左旋風'],['L','左旋軸',10,-2,-5,2,'flat','左旋專用'],
+ ['RA','RA軸',12,-4,-7,-2,'flat','攻擊移動'],['Q','Q軸',12,-2,-6,0,'flat','四方平頭攻擊'],
+ ['Y','Y軸',6,4,4,4,'point','Y形平衡'],['E','E軸',4,6,6,4,'point','持久平衡'],
+ ['N','針軸',-8,14,2,6,'needle','守中央防禦'],['HN','高針軸',-7,13,5,6,'needle','高位守中'],
+ ['UN','下針軸',-6,12,6,8,'needle','低重心防禦'],['GN','齒輪針軸',-4,13,3,6,'gear','齒輪防禦反擊'],
+ ['MN','金屬針軸',-5,15,4,8,'needle','金屬針・重防禦'],['NR','NR軸',-6,12,7,7,'needle','針+圓環持久防禦'],
+ ['O','圓珠軸',-7,2,15,4,'orb','外圈持久'],['LO','低圓珠軸',-6,3,14,5,'orb','低重心持久'],
+ ['B','圓球軸',-6,4,13,5,'orb','圓球持久'],['GB','齒輪圓球軸',-3,5,12,5,'gear','齒輪持久加速'],
+ ['DB','圓盤圓球軸',-5,6,16,7,'orb','圓盤持久最強'],['FB','自由圓球軸',-5,5,15,6,'orb','自由旋轉持久'],
+ ['P','尖點軸',4,5,5,4,'point','平衡尖點'],['GP','齒輪尖點軸',7,5,4,4,'gear','齒輪平衡加速'],
+ ['LP','低尖點軸',5,6,5,5,'point','低重心平衡'],['TP','變換尖點軸',6,6,6,5,'point','可變換平衡'],
+ ['H','六角軸',2,8,4,6,'point','六角防禦平衡'],['HT','高錐軸',3,7,6,5,'point','高錐平衡'],
+ ['T','錐形軸',5,4,3,3,'point','錐形平衡'],['MT','金屬錐軸',6,8,3,7,'point','金屬錐・重'],
+ ['D','圓點軸',0,9,5,6,'point','圓點防禦'],['S','尖刺軸',1,8,7,5,'needle','尖刺守中'],
+ ['W','楔形軸',-2,10,8,7,'needle','楔形防禦持久'],['K','踢擊軸',10,2,-4,0,'flat','踢擊攻擊'],
+ ['TK','變換踢擊軸',10,3,-3,1,'flat','變換踢擊'],['J','跳躍軸',11,-4,-7,-4,'flat','跳躍攻擊'],
+ ['Z','Zap軸',8,4,0,2,'point','Zap平衡攻擊'],['Tr','渦輪軸',9,3,-2,2,'flat','渦輪加速'],
+ ['ATr','變換突進軸',12,-2,-5,0,'flat','變換突進'],['Op','操作軸',6,6,6,6,'point','操作平衡'],
+ ['M','融合軸',5,6,5,5,'point','融合平衡'],
+].map(a=>({code:a[0],name:a[1],atk:a[2],def:a[3],sta:a[4],burst:a[5],move:a[6],desc:a[7]}));
+function beyBitInfo(code){return BEY_BITS.find(b=>b.code===code)||BEY_BITS.find(b=>b.code==='F')}
+function beyStockParts(cfg){
+ const defR={'攻擊型':'3-60','防禦型':'5-60','持久型':'5-70','平衡型':'4-60'}[cfg.type]||'4-60';
+ const r=BEY_RATCHET_CODES.includes(cfg.ratchet)?cfg.ratchet:defR;
+ let bit=String(cfg.bit||'').trim().split(/\s+/).pop().replace(/軸$/,'');
+ if(!BEY_BITS.some(b=>b.code===bit))bit={'攻擊型':'F','防禦型':'N','持久型':'O','平衡型':'P'}[cfg.type]||'F';
+ return{ratchet:r,bit};
+}
+function beyBuild(cfg,ratchetCode,bitCode){
+ const stock=beyStockParts(cfg);
+ const r=beyRatchetInfo(BEY_RATCHET_CODES.includes(ratchetCode)?ratchetCode:stock.ratchet);
+ const b=beyBitInfo(bitCode||stock.bit);
+ const cl=v=>Math.max(20,Math.min(115,Math.round(v)));
+ const burstBase={'攻擊型':52,'防禦型':80,'持久型':70,'平衡型':66}[cfg.type]||66;
+ const sr=beyRatchetInfo(stock.ratchet),sb=beyBitInfo(stock.bit); // 刃數值含原廠件，改裝只算差值
+ const d=(a,b2)=>Math.round((a-b2)*0.8);
+ return Object.assign({},cfg,{
+  ratchet:r.code,bit:b.name+' '+b.code,bitCode:b.code,bitName:b.name,move:b.move,
+  combo:cfg.name+' '+r.code+b.code,
+  atk:cl(cfg.atk+d(r.atk+b.atk,sr.atk+sb.atk)),
+  def:cl(cfg.def+d(r.def+b.def,sr.def+sb.def)),
+  sta:cl(cfg.sta+d(r.sta+b.sta,sr.sta+sb.sta)),
+  burstRes:cl(burstBase+d(r.burst+b.burst,sr.burst+sb.burst)),weight:r.weight,
+  stockRatchet:stock.ratchet,stockBit:stock.bit,
+  isStock:r.code===stock.ratchet&&b.code===stock.bit});
+}
+function beyBuildById(id,ratchet,bit){const c=BEY_CONFIGS.find(x=>x.id===id)||BEY_CONFIGS[0];
+ return beyBuild(c,ratchet,bit)}
+function beyAiBuild(rng){
+ rng=rng||Math.random;
+ const cfg=BEY_CONFIGS[Math.floor(rng()*BEY_CONFIGS.length)];
+ const pool={'攻擊型':[['3-60','F'],['3-60','LF'],['9-60','GF'],['4-50','R'],['1-60','A'],['2-60','C'],['7-60','GF'],['3-70','LF']],
+  '防禦型':[['5-60','N'],['9-60','UN'],['5-80','HN'],['M-85','W'],['6-80','GN'],['3-80','N'],['7-80','UN']],
+  '持久型':[['5-70','O'],['9-60','DB'],['5-80','B'],['3-85','FB'],['7-70','LO'],['9-70','DB']],
+  '平衡型':[['4-60','P'],['5-60','GP'],['4-70','H'],['9-60','TP'],['6-60','T'],['4-60','Y']]}[cfg.type];
+ const pick=rng()<0.45?null:pool[Math.floor(rng()*pool.length)];
+ return pick?beyBuild(cfg,pick[0],pick[1]):beyBuild(cfg);
+}
+
 const BEY_STAKE=50000;
 function beyNewTop(cfg,side,power,rng){
  const a=(side===0?Math.PI:0)+(rng()-0.5)*0.35; // 左邊玩家、右邊AI，發射角度有誤差
  const rr=0.58+rng()*0.12;
  return {cfg,x:Math.cos(a)*rr,y:Math.sin(a)*rr,
   vx:-Math.cos(a)*0.5*(0.8+power*0.5)*(0.9+rng()*0.2),vy:(side===0?-1:1)*0.8*(0.7+power*0.6)*(0.9+rng()*0.2), // 雙方同為右旋
-  spin:84+16*power,burst:0,burstLimit:115+rng()*95,stun:0,angle:rng()*6.28,dead:false,out:false,burstDone:false};}
+  spin:84+16*power,burst:0,burstLimit:65+(cfg.burstRes||66)*0.75+rng()*95,stun:0,angle:rng()*6.28,dead:false,out:false,burstDone:false};}
 function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
  if(st.done)return st;
  st.t+=dt;
@@ -653,14 +745,14 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
   if(tp.dead||st.done)return;
   const c=tp.cfg,foe=st.tops[1-i];
   // 轉速衰減：持久越高掉越慢（攻擊型掉最快、持久型最慢）
-  tp.spin-=dt*(8.8-c.sta*0.062)*(0.55+tp.spin/130);
+  tp.spin-=dt*Math.max(1.4,7.9-c.sta*0.048)*(0.55+tp.spin/130)*(c.move==='flat'||c.move==='gear'?1.12:c.move==='orb'?0.88:1);
   tp.angle+=dt*(6+tp.spin*0.55)*(i===0?1:-1);
   const d=Math.hypot(tp.x,tp.y)||0.001,ux=tp.x/d,uy=tp.y/d;
   const tx=-uy,ty=ux; // 右旋繞場方向（雙方相同）
   // 走位：照類型真實打法（攻擊追打、防禦守中央、持久中圈繞、平衡看距離切換）
   const fx=foe.x-tp.x,fy=foe.y-tp.y,fd=Math.hypot(fx,fy)||1;
   let dvx=0,dvy=0,steer=2.0;
-  const maxV=0.85+c.atk*0.006;
+  const maxV=0.8+c.atk*0.008;
   if(c.type==='攻擊型'){ // 全速追打對手，繞外圈時齒輪加速
    dvx=fx/fd*maxV+tx*0.35;dvy=fy/fd*maxV+ty*0.35;steer=2.6;
   }else if(c.type==='防禦型'){ // 守中央，被推開慢慢回來
@@ -673,6 +765,14 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
    else{dvx=tx*0.7-ux*Math.max(0,d-0.62)*1.4;dvy=ty*0.7-uy*Math.max(0,d-0.62)*1.4}
    steer=2.2;
   }
+  { // 軸心走位真的影響軌跡：F追打/N守中/O外圈持久/GF齒輪外圈加速/P平衡
+   let bvx=dvx,bvy=dvy;
+   if(c.move==='flat'){bvx=fx/fd*maxV*1.08+tx*0.35;bvy=fy/fd*maxV*1.08+ty*0.35;steer=Math.max(steer,3.6)}
+   else if(c.move==='gear'){const want=0.82-0.5*Math.max(0,Math.sin(st.t*1.1+i*2.4));bvx=tx*maxV*0.95+ux*(want-d)*2.0+fx/fd*maxV*0.45;bvy=ty*maxV*0.95+uy*(want-d)*2.0+fy/fd*maxV*0.45;steer=Math.max(steer,3.2)}
+   else if(c.move==='needle'){bvx=-tp.x*1.7+tx*0.18;bvy=-tp.y*1.7+ty*0.18;steer=Math.max(steer,2.5)}
+   else if(c.move==='orb'){const want=0.6;bvx=tx*0.58+ux*(want-d)*1.7;bvy=ty*0.58+uy*(want-d)*1.7}
+   else{bvx=dvx*0.7+tx*0.2;bvy=dvy*0.7+ty*0.2}
+   dvx=dvx*0.45+bvx*0.55;dvy=dvy*0.45+bvy*0.55;}
   if(tp.stun>0){tp.stun-=dt;steer*=0.12} // 被重擊硬直：擊退飛得出去，才有擊飛/極限
   tp.vx+=(dvx-tp.vx)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
   tp.vy+=(dvy-tp.vy)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
@@ -686,11 +786,11 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
    const overPocket=Math.min(Math.abs(ang),Math.abs(Math.abs(ang)-Math.PI))<0.34;
    const xtremePocket=Math.abs(ang-Math.PI/2)<0.16; // 下方金色極限口（Xtreme Zone）
    const outSpeed=(tp.vx*tp.x+tp.vy*tp.y)/(dd||1);
-   if(xtremePocket&&outSpeed>0.64&&tp.spin<98){
+   if(xtremePocket&&outSpeed>0.68+(c.def-60)*0.0012+(c.weight||5)*0.006&&tp.spin<98){
     tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='極限';st.points=3;
     st.events.push({kind:'xtreme',who:i});return;
    }
-   if(overPocket&&outSpeed>0.62&&tp.spin<96){ // 被打進擊飛口（Over Zone）
+   if(overPocket&&outSpeed>0.66+(c.def-60)*0.0012+(c.weight||5)*0.006&&tp.spin<96){ // 被打進擊飛口（Over Zone）
     tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='擊飛';st.points=2;
     st.events.push({kind:'over',who:i});return;
    }
@@ -699,8 +799,8 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
    const vn=tp.vx*nx+tp.vy*ny;
    if(vn>0){tp.vx-=1.72*vn*nx;tp.vy-=1.72*vn*ny;
     tp.spin-=1.1;
-    if(c.type==='攻擊型'){ // X齒輪軌道：撞牆加速衝刺
-     tp.vx+=tx*0.55;tp.vy+=ty*0.55;st.events.push({kind:'dash',who:i});}
+    if(c.move==='gear'||c.move==='flat'||c.type==='攻擊型'){ // X齒輪軌道：齒輪/平頭軸撞牆加速衝刺
+     const dash=c.move==='gear'?0.8:0.55;tp.vx+=tx*dash;tp.vy+=ty*dash;st.events.push({kind:'dash',who:i});}
    }
   }
   if(tp.spin<=0){tp.spin=0;tp.dead=true;st.done=true;st.finish='停轉';st.points=1;
@@ -719,11 +819,11 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
   if(impact>0.02){
    const hit=(tp,foe,dir)=>{
     const power=impact*(0.5+foe.cfg.atk/105);
-    tp.vx+=dir*nx*power*(1.25-tp.cfg.def/220);
-    tp.vy+=dir*ny*power*(1.25-tp.cfg.def/220);
-    const dmg=Math.max(0.3,impact*8*(foe.cfg.atk/(tp.cfg.def*0.5+42))-1.0);
+    const kb=power*Math.max(0.55,1.25-tp.cfg.def/220-(tp.cfg.weight||5)*0.02);
+    tp.vx+=dir*nx*kb;tp.vy+=dir*ny*kb;
+    const dmg=Math.max(0.3,impact*10*(foe.cfg.atk/(tp.cfg.def*0.5+42))-1.0);
     tp.spin-=dmg;tp.stun=Math.max(tp.stun,impact*0.55);
-    tp.burst+=impact*22*(foe.cfg.atk/(tp.cfg.def*0.6+36))*(tp.cfg.type==='攻擊型'?1.2:1);
+    tp.burst+=Math.max(0,impact-0.12)*17*(foe.cfg.atk/(tp.cfg.def*0.45+30))*(72/Math.max(48,tp.cfg.burstRes||66));
    };
    hit(A,B,-1);hit(B,A,1);
    st.events.push({kind:'hit',x:(A.x+B.x)/2,y:(A.y+B.y)/2,power:impact});
@@ -754,6 +854,9 @@ function beyRng(seed){let a=seed>>>0;return ()=>{a|=0;a=a+0x6D2B79F5|0;
 const beyQueue=[]; // 等待配對 [{name,skin,cfgId,ts,lastSeen}]
 const beyRooms=new Map(); // roomId -> room
 function beyCfg(id){return BEY_CONFIGS.find(c=>c.id===id)||BEY_CONFIGS[0]}
+function beyNormBuild(cfgId,ratchet,bit){const b=beyBuildById(cfgId,ratchet,bit);
+ return{cfgId:b.id,ratchet:b.ratchet,bit:b.bitCode}}
+function beyBump(room){room.seq=(room.seq||0)+1}
 function beyRate(){const r=db.payoutRates&&db.payoutRates.bey;
   return r==null||isNaN(Number(r))?1:Math.max(0,Math.min(2,Number(r)))}
 function beyLockBalance(name){const rec=db.players[norm(name)];if(!rec)return;
@@ -784,9 +887,9 @@ async function beyTick(){ // 逾時處理：每個陀螺請求與定時器都跑
       const sub=room.players.map((p,i)=>p.power!=null?i:-1).filter(i=>i>=0);
       if(!room.escrow){room.phase='aborted';room.abortReason='對手逾時，這場取消，沒扣錢';room.doneAt=now}
       else if(sub.length===1){room.phase='done';room.doneAt=now;
-        await beySettleRoom(room,sub[0],'對手逾時認輸')}
+        beyBump(room);await beySettleRoom(room,sub[0],'對手逾時認輸')}
       else{room.phase='aborted';room.abortReason='雙方都沒發射，注金全額退回';room.doneAt=now;
-        await beyRefundRoom(room,'雙方逾時退款')}
+        beyBump(room);await beyRefundRoom(room,'雙方逾時退款')}
     }else if(room.phase==='battle'&&now>room.deadline){
       if(room.final){room.phase='done';room.doneAt=now}
       else beyNextRound(room);
@@ -798,7 +901,7 @@ async function beyTick(){ // 逾時處理：每個陀螺請求與定時器都跑
 function beyNextRound(room){
   room.round++;room.phase='pick';room.result=null;
   room.players.forEach(p=>{p.power=null;p.ack=false});
-  room.deadline=Date.now()+60000;
+  room.deadline=Date.now()+90000;beyBump(room);
 }
 function beyRoomOf(name){const k=norm(name);
   for(const room of beyRooms.values())
@@ -813,13 +916,13 @@ function beyView(room,name){
     winnerName:room.phase==='done'&&room.winner>=0?room.players[room.winner].name:'',
     net:room.net!=null?room.net:Math.round(BEY_STAKE*beyRate()),
     abortReason:room.abortReason||'',settleReason:room.settleReason||'',
-    deadline:room.deadline,serverTime:Date.now(),
+    deadline:room.deadline,serverTime:Date.now(),seq:room.seq||0,
     myBalance:rec?Math.round(rec.balance):null,
     players:room.players.map(p=>({name:p.name,skin:p.skin,cfgId:p.cfgId,
-      submitted:p.power!=null})) ,
+      ratchet:p.ratchet,bit:p.bit,submitted:p.power!=null})) ,
     result:room.result?{round:room.result.round,seed:room.result.seed,
       winner:room.result.winner,finish:room.result.finish,points:room.result.points,
-      powers:room.result.powers,cfgIds:room.result.cfgIds,
+      powers:room.result.powers,cfgIds:room.result.cfgIds,builds:room.result.builds,
       score:room.result.score.slice(),final:!!room.final}:null}};
 }
 async function beyStartRound(room){ // 雙方都提交發射：扣注(只一次)+伺服器模擬判定
@@ -834,13 +937,15 @@ async function beyStartRound(room){ // 雙方都提交發射：扣注(只一次)
     room.escrow=true;await saveDbNow().catch(()=>{});broadcast();
   }
   const seed=crypto.randomBytes(4).readUInt32LE(0);
-  const cfgA=beyCfg(room.players[0].cfgId),cfgB=beyCfg(room.players[1].cfgId);
+  const cfgA=beyBuildById(room.players[0].cfgId,room.players[0].ratchet,room.players[0].bit);
+  const cfgB=beyBuildById(room.players[1].cfgId,room.players[1].ratchet,room.players[1].bit);
   const st=beySimulate(cfgA,cfgB,room.players[0].power,room.players[1].power,beyRng(seed));
   room.score[st.winner]+=st.points||1;
   room.final=room.score[0]>=4||room.score[1]>=4;
   room.result={round:room.round,seed,winner:st.winner,finish:st.finish,
     points:st.points||1,powers:[room.players[0].power,room.players[1].power],
-    cfgIds:[cfgA.id,cfgB.id],score:room.score.slice()};
+    cfgIds:[cfgA.id,cfgB.id],builds:[beyNormBuild(cfgA.id,cfgA.ratchet,cfgA.bitCode),
+    beyNormBuild(cfgB.id,cfgB.ratchet,cfgB.bitCode)],score:room.score.slice()};beyBump(room);
   room.phase='battle';room.deadline=Date.now()+45000;
   room.players.forEach(p=>p.ack=false);
   if(room.final)await beySettleRoom(room,room.score[0]>=4?0:1,'先到4分');
@@ -1221,7 +1326,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.46' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.47' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -1292,7 +1397,8 @@ const server = http.createServer(async (req, res) => {
         msg:'先登入賭城帳號才能玩家對戰' }, 401);
     await beyTick();
     const act = p.slice('/api/bey/'.length);
-    const cfgId = beyCfg(String(body.cfgId || '')).id;
+    const build = beyNormBuild(String(body.cfgId || ''), body.ratchet, body.bit);
+    const cfgId = build.cfgId;
     const skin = String(body.skin || rec.skin || 'jj').slice(0, 40);
     if (act === 'queue') {
       let room = beyRoomOf(name);
@@ -1300,24 +1406,25 @@ const server = http.createServer(async (req, res) => {
         beyRooms.delete(room.id); room = null; // 上一場結束，重新排隊
       }
       if (room) { const me = room.players.find(pl=>norm(pl.name)===norm(name));
-        me.lastSeen = Date.now(); if (room.phase==='pick' && me.power==null) me.cfgId = cfgId;
+        me.lastSeen = Date.now(); if (room.phase==='pick' && me.power==null) Object.assign(me,build); beyBump(room);
         return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
       if (Math.round(rec.balance) < BEY_STAKE)
         return sendJson(res, { ok:false, error:'no-money',
           msg:'錢不夠下注 $50,000，先補滿或跟AI打' }, 409);
       const qi = beyQueue.findIndex(q=>norm(q.name)===norm(name));
-      if (qi >= 0) { beyQueue[qi].lastSeen = Date.now(); beyQueue[qi].cfgId = cfgId;
+      if (qi >= 0) { beyQueue[qi].lastSeen = Date.now(); Object.assign(beyQueue[qi],build);
         beyQueue[qi].skin = skin;
         return sendJson(res, { ok:true, state:'waiting', waiting:beyQueue.length }); }
       const other = beyQueue.shift();
-      if (!other) { beyQueue.push({ name, skin, cfgId, ts:Date.now(), lastSeen:Date.now() });
+      if (!other) { beyQueue.push(Object.assign({ name, skin, ts:Date.now(), lastSeen:Date.now() },build));
         return sendJson(res, { ok:true, state:'waiting', waiting:1 }); }
       room = { id:'bey-'+Date.now().toString(36)+'-'+crypto.randomBytes(3).toString('hex'),
         phase:'pick', round:1, score:[0,0], escrow:false, settled:false, final:false,
         result:null, winner:-1, deadline:Date.now()+90000, createdAt:Date.now(),
-        players:[{ name:other.name, skin:other.skin, cfgId:other.cfgId, power:null,
+        seq:1,players:[{ name:other.name, skin:other.skin, cfgId:other.cfgId,
+                   ratchet:other.ratchet,bit:other.bit,power:null,
                    ack:false, lastSeen:other.lastSeen },
-                 { name, skin, cfgId, power:null, ack:false, lastSeen:Date.now() }] };
+                 Object.assign({ name, skin, power:null, ack:false, lastSeen:Date.now() },build)] };
       beyRooms.set(room.id, room);
       return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
     }
@@ -1334,24 +1441,26 @@ const server = http.createServer(async (req, res) => {
       const room = beyRoomOf(name);
       if (room && room.phase === 'pick') {
         const me = room.players.find(pl=>norm(pl.name)===norm(name));
-        me.lastSeen = Date.now(); if (me.power == null) me.cfgId = cfgId;
+        me.lastSeen = Date.now(); if (me.power == null) { Object.assign(me,build); beyBump(room); }
         return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
       const q = beyQueue.find(q2=>norm(q2.name)===norm(name));
-      if (q) { q.cfgId = cfgId; q.lastSeen = Date.now();
+      if (q) { Object.assign(q,build); q.lastSeen = Date.now();
         return sendJson(res, { ok:true, state:'waiting', waiting:beyQueue.length }); }
       return sendJson(res, { ok:true, state:'none' });
     }
     if (act === 'launch') {
       const room = beyRoomOf(name);
-      if (!room || room.phase !== 'pick')
+      if (!room)
         return sendJson(res, { ok:false, error:'no-room', msg:'房間已結束，重新排隊' }, 409);
       const me = room.players.find(pl=>norm(pl.name)===norm(name));
       me.lastSeen = Date.now();
-      if (me.power == null) { // 同一局重送不重複判定
-        me.cfgId = cfgId;
+      if (room.phase === 'pick' && me.power == null) { // 同一局重送不重複判定
+        Object.assign(me,build);
         me.power = Math.max(0.35, Math.min(1, Number(body.power) || 0.85));
+        beyBump(room);
         if (room.players.every(pl=>pl.power != null)) await beyStartRound(room);
-      }
+        else room.deadline = Math.max(room.deadline, Date.now()+60000); // 先發射者不害對手被逾時誤判
+      } // battle/done 重送發射：回目前狀態，不報錯不重置
       return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
     }
     if (act === 'ack') {
@@ -1359,7 +1468,7 @@ const server = http.createServer(async (req, res) => {
       if (!room) return sendJson(res, { ok:true, state:'none' });
       const me = room.players.find(pl=>norm(pl.name)===norm(name));
       me.lastSeen = Date.now();
-      if (room.phase === 'battle') { me.ack = true;
+      if (room.phase === 'battle') { me.ack = true; beyBump(room);
         if (room.players.every(pl=>pl.ack)) {
           if (room.final) { room.phase='done'; room.doneAt=Date.now(); }
           else beyNextRound(room); } }
@@ -1371,6 +1480,7 @@ const server = http.createServer(async (req, res) => {
       const room = beyRoomOf(name);
       if (!room) return sendJson(res, { ok:true, state:'none' });
       const myIdx = room.players.findIndex(pl=>norm(pl.name)===norm(name));
+      beyBump(room);
       if (room.phase === 'pick' && !room.escrow) {
         room.phase='aborted'; room.doneAt=Date.now();
         room.abortReason=name+' 離開了，這場取消，沒扣錢';

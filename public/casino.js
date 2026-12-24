@@ -399,8 +399,8 @@ async function fetchStockData(force){
  try{
   const codes=['t00'].concat(stockFavs().map(f=>f.code));
   const [q,top]=await Promise.all([
-   fetch(base+'/api/stock?codes='+encodeURIComponent(codes.join(','))).then(r=>r.json()),
-   fetch(base+'/api/stock/top').then(r=>r.json())]);
+   fetchTimeout(base+'/api/stock?codes='+encodeURIComponent(codes.join(',')),{},10000).then(r=>r.json()).catch(()=>null),
+   fetchTimeout(base+'/api/stock/top',{},10000).then(r=>r.json()).catch(()=>null)]);
   if(q&&q.quotes){stockData.index=q.quotes.find(x=>x.code==='t00')||stockData.index;
    q.quotes.forEach(x=>{if(x.code!=='t00')stockData.favs[x.code]=x});
    stockData.fetchedAt=q.fetchedAt||now;stockData.err=q.error||''}
@@ -410,8 +410,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2946'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2946'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2947'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2947'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,beyTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -1439,7 +1439,7 @@ async function openStockPanel(fromPhone){
   const q=$('stkQ').value.trim();if(!q)return;
   $('stkResult').innerHTML='<div class="mgrNote">查詢中…</div>';
   const base=cloudBase()||'https://jj-casino.onrender.com';
-  try{const j=await(await fetch(base+'/api/stock/search?q='+encodeURIComponent(q))).json();
+  try{const j=await(await fetchTimeout(base+'/api/stock/search?q='+encodeURIComponent(q),{},10000)).json();
    $('stkResult').innerHTML=(j.quotes&&j.quotes.length)
     ?j.quotes.map(x=>stockQuoteRow(x,'<span class="stkVol">開'+stkFmt(x.open)+' 高'+stkFmt(x.high)+' 低'+stkFmt(x.low)+' 量'+stkFmt(x.volume,0)+'張</span>')).join('')
     :'<div class="mgrNote">查不到「'+escHtml(q)+'」，換代號試試</div>';
@@ -1456,18 +1456,28 @@ async function openStockPanel(fromPhone){
 /* v2.9.43 J幣股票比賽：獨立J幣初始100萬，股票室/行動購都能買賣，庫存查詢，股王榜 */
 let sgAccountCache=null,sgStarted=false;
 const jfmt=n=>'J$'+Math.round(n).toLocaleString('en-US');
+async function fetchTimeout(url,opts,ms){const c=new AbortController();const t=setTimeout(()=>c.abort(),ms||12000);
+ try{return await fetch(url,Object.assign({},opts||{},{signal:c.signal}))}finally{clearTimeout(t)}}
 async function sgFetch(path,body){const base=cloudBase()||'https://jj-casino.onrender.com';
- const r=await fetch(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined},body))}:{});
+ const r=await fetchTimeout(base+path,body?{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined},body))}:{},
+  path.includes('trade')?20000:12000); // v2.9.47 逾時要有提示，不無限轉
  return r.json()}
 function sgSetCache(acc){ // v2.9.44 舊回應(序號較小)不准蓋掉剛成交的新庫存
  if(!acc)return; if(sgAccountCache&&(acc.seq||0)<(sgAccountCache.seq||0))return;
  sgAccountCache=acc}
 async function loadStockGame(){const el=$('stkGame');if(!el)return;
+ if(sgAccountCache)renderStockGame(); // 先顯示最後資料，不一直轉
  try{const j=await sgFetch('/api/stock/account',{});
-  if(!j.ok)throw new Error(j.error||'fail');
+  if(!j.ok)throw new Error(j.msg||j.error||'fail');
   sgSetCache(j.account);sgStarted=j.started;renderStockGame();
- }catch(e){el.innerHTML='<div class="mgrNote">🪙 J幣股票比賽連不上雲端，連上後再開一次</div>'}}
+ }catch(e){ if(sgAccountCache){renderStockGame();
+   const n=document.createElement('div');n.className='mgrNote';
+   n.textContent='⚠️ 連不上雲端，顯示最後資料（'+new Date(sgAccountCache.updatedAt||Date.now()).toLocaleTimeString('zh-TW')+'）';
+   el.prepend(n);return}
+  el.innerHTML='<div class="mgrNote">🪙 J幣股票比賽連不上雲端或逾時</div>'
+   +'<button class="btn primary sitBtn" id="sgRetry">🔄 重新載入</button>';
+  const rb=$('sgRetry');if(rb)rb.onclick=()=>{el.innerHTML='<div class="mgrNote">🪙 載入中…</div>';loadStockGame()}}}
 function renderStockGame(){const el=$('stkGame'),a=sgAccountCache;if(!el||!a)return;
  const plCol=a.ret>0?'#ff4d4d':a.ret<0?'#37e08a':'#ffe9b8';
  const holds=a.holdings.length?a.holdings.map(h=>
@@ -1541,7 +1551,7 @@ function openTradeDialog(side,code,name,price,ownShares){
    toast('<div class="settleAmt win">'+(side==='buy'?'🟥 買進成功':'🟩 賣出成功')+'</div>'
     +'<div class="settleLabel">'+code+' '+escHtml(name)+' '+sh.toLocaleString()+'股 @'+stkFmt(j.price)+'</div>'
     +'<div class="settleFormula">J幣餘額 '+jfmt(j.account.cash)+'・總資產 '+jfmt(j.account.total)+'</div>',5200);
-  }catch(e){$('sgMsg').textContent='連不上雲端，沒有成交';$('sgConfirm').disabled=false}}};
+  }catch(e){$('sgMsg').textContent='連不上雲端或逾時，沒有成交（再按一次用新的一筆）';$('sgConfirm').disabled=false}}};
 window.__loadStockGame=loadStockGame;
 /* v2.9.43 股王排行榜分頁 */
 let boardTab='casino',sgRankCache=null,sgRankAt=0,sgRankOpen=null;
@@ -1553,12 +1563,14 @@ function bindBoardTabs(el){el.querySelectorAll('[data-btab]').forEach(b=>b.oncli
  if(boardTab==='stock')renderStockRank(el,true);else renderLeaderboard(el)})}
 async function renderStockRank(el,force){
  if(!force&&Date.now()-sgRankAt<14000&&sgRankCache){/* 用快取不重抓 */}
- else{try{const j=await sgFetch('/api/stock/rank');if(j.ok){sgRankCache=j;sgRankAt=Date.now()}}catch(e){}}
+ else{try{const j=await sgFetch('/api/stock/rank');if(j.ok){sgRankCache=j;sgRankAt=Date.now()}}catch(e){sgRankCache=sgRankCache||null}}
  const d=sgRankCache,medals=['🥇','🥈','🥉'];
  if(!d){el.innerHTML='<div class="boardCard">'+ledFrameHTML()+'<div class="boardHead"><div class="promptTitle">📈 股王排行榜<small>載入中…</small></div>'
    +'<button class="wardCloseX" id="boardCloseX">✕</button></div>'+boardTabsHTML()
-   +'<div class="boardScroll"><div class="boardFeedRow"><span>連不上雲端或載入中…</span></div></div></div>';
-  $('boardCloseX').onclick=closeLeaderboard;bindBoardTabs(el);return}
+   +'<div class="boardScroll"><div class="boardFeedRow"><span>⚠️ 連不上雲端或逾時，股王榜載入失敗</span></div>'
+   +'<button class="btn primary sitBtn" id="sgRankRetry">🔄 重新載入股王榜</button></div></div>';
+  $('boardCloseX').onclick=closeLeaderboard;bindBoardTabs(el);
+  const rr=$('sgRankRetry');if(rr)rr.onclick=()=>renderStockRank(el,true);return}
  const rowOf=r=>{const me=!r.ai&&normName(r.name)===normName(curName);
   const open=sgRankOpen===r.name+'|'+(r.ai?1:0);
   const detail=open?'<div class="sgRankDetail">'
@@ -1645,7 +1657,7 @@ function openStockPanelRefresh(el){ // 切換最愛後重開面板刷新（保�
 async function drawStockChart(code){
  const cv=$('stkChart');if(!cv)return;
  const base=cloudBase()||'https://jj-casino.onrender.com';
- try{const j=await(await fetch(base+'/api/stock/chart?code='+encodeURIComponent(code))).json();
+ try{const j=await(await fetchTimeout(base+'/api/stock/chart?code='+encodeURIComponent(code),{},10000)).json();
   const pts=j.points||[];if(!pts.length)return;
   const c=cv.getContext('2d'),W2=cv.width,H2=cv.height;
   c.fillStyle='#101408';c.fillRect(0,0,W2,H2);
@@ -4829,13 +4841,98 @@ const BEY_CONFIGS=BEY_RAW.map((r,i)=>{
   blade:r[0]+'刃',ratchet:r[5],bit:r[6],atk:v(base[0]),def:v(base[1]),sta:v(base[2]),
   color:r[7],color2:'#ffd76a',teeth:r[8],
   desc:r[4]==='攻擊型'?'爆發高、持久低':r[4]==='防禦型'?'守中央最穩':r[4]==='持久型'?'轉最久':'攻防持久平均'};});
+/* v2.9.47 自由組裝：固鎖(棘輪 Ratchet)＋軸心(Bit)真實型號，可拆開分裝。
+   固鎖：突起數=爆裂抗性/重量，高度50/55低=攻擊、60標準、70/80/85高=持久防禦。
+   軸心照真實特性：F平頭攻擊移動/N針防禦/O圓珠持久/B圓球持久/DB圓盤圓球持久/GF齒輪平頭極限加速。 */
+const BEY_RATCHET_CODES=['0-70','0-80','1-60','1-70','1-80','2-60','2-70','2-80','3-50','3-60','3-70','3-80','3-85','4-50','4-55','4-60','4-70','4-80','5-60','5-70','5-80','6-60','6-80','7-60','7-70','7-80','9-60','9-70','9-80','M-65','M-85','S6-60','R4-55','B6-80','T4-70','C9-70','D5-70','GV8-70','M3-85'];
+function beyRatchetInfo(code){
+ if(code==='M-65')return{code,atk:6,def:8,sta:2,burst:10,weight:9,desc:'金屬固鎖・重・爆裂抗性高'};
+ if(code==='M-85')return{code,atk:2,def:10,sta:8,burst:12,weight:10,desc:'金屬固鎖・高・防禦持久'};
+ const m=String(code||'').match(/(\d+)-(\d+)$/);
+ if(!m)return{code:'4-60',atk:0,def:0,sta:0,burst:0,weight:5,desc:'標準固鎖'};
+ const n=+m[1],h=+m[2];
+ const burstByN={0:4,1:-12,2:-7,3:-3,4:0,5:3,6:6,7:8,8:10,9:13};
+ return{code,atk:Math.round((60-h)*0.28+(n<=3?4:n>=7?-3:0)),
+  def:Math.round((h-60)*0.16+(n>=5?4:n<=2?-3:0)),
+  sta:Math.round((h-60)*0.30+(n>=5?2:0)),
+  burst:burstByN[n]!=null?burstByN[n]:0,
+  weight:Math.max(2,Math.min(10,Math.round(n*0.7+(h-50)/12))),
+  desc:(h<=55?'低重心・攻擊':h>=80?'高・持久防禦':h===70?'中高・平衡':'標準高度')+'・突起'+n+(n>=7?'・爆裂抗性高':n<=2?'・爆裂抗性低':'')};
+}
+const BEY_RATCHETS=BEY_RATCHET_CODES.map(beyRatchetInfo);
+/* 軸心：[代號,中文名,攻,防,持,爆裂抗性,走位,說明] */
+const BEY_BITS=[
+ ['F','平頭軸',14,-6,-10,-4,'flat','全速移動攻擊'],['LF','低平頭軸',15,-5,-9,-2,'flat','低重心攻擊'],
+ ['UF','上平頭軸',13,-4,-8,-2,'flat','高位平頭攻擊'],['FF','自由平頭軸',13,-3,-6,0,'flat','自由旋轉平頭'],
+ ['GF','齒輪平頭軸',16,-6,-11,-3,'gear','齒輪軌道極限加速'],['R','突進軸',12,-4,-7,-2,'flat','連續突進'],
+ ['LR','左突進軸',12,-4,-7,0,'flat','左旋突進'],['A','加速軸',13,-5,-8,-3,'flat','加速衝刺'],
+ ['V','加速軸',13,-5,-8,-2,'flat','CX加速'],['C','旋風軸',11,-3,-6,-2,'flat','旋風移動'],
+ ['LC','左旋風軸',11,-3,-6,0,'flat','左旋風'],['L','左旋軸',10,-2,-5,2,'flat','左旋專用'],
+ ['RA','RA軸',12,-4,-7,-2,'flat','攻擊移動'],['Q','Q軸',12,-2,-6,0,'flat','四方平頭攻擊'],
+ ['Y','Y軸',6,4,4,4,'point','Y形平衡'],['E','E軸',4,6,6,4,'point','持久平衡'],
+ ['N','針軸',-8,14,2,6,'needle','守中央防禦'],['HN','高針軸',-7,13,5,6,'needle','高位守中'],
+ ['UN','下針軸',-6,12,6,8,'needle','低重心防禦'],['GN','齒輪針軸',-4,13,3,6,'gear','齒輪防禦反擊'],
+ ['MN','金屬針軸',-5,15,4,8,'needle','金屬針・重防禦'],['NR','NR軸',-6,12,7,7,'needle','針+圓環持久防禦'],
+ ['O','圓珠軸',-7,2,15,4,'orb','外圈持久'],['LO','低圓珠軸',-6,3,14,5,'orb','低重心持久'],
+ ['B','圓球軸',-6,4,13,5,'orb','圓球持久'],['GB','齒輪圓球軸',-3,5,12,5,'gear','齒輪持久加速'],
+ ['DB','圓盤圓球軸',-5,6,16,7,'orb','圓盤持久最強'],['FB','自由圓球軸',-5,5,15,6,'orb','自由旋轉持久'],
+ ['P','尖點軸',4,5,5,4,'point','平衡尖點'],['GP','齒輪尖點軸',7,5,4,4,'gear','齒輪平衡加速'],
+ ['LP','低尖點軸',5,6,5,5,'point','低重心平衡'],['TP','變換尖點軸',6,6,6,5,'point','可變換平衡'],
+ ['H','六角軸',2,8,4,6,'point','六角防禦平衡'],['HT','高錐軸',3,7,6,5,'point','高錐平衡'],
+ ['T','錐形軸',5,4,3,3,'point','錐形平衡'],['MT','金屬錐軸',6,8,3,7,'point','金屬錐・重'],
+ ['D','圓點軸',0,9,5,6,'point','圓點防禦'],['S','尖刺軸',1,8,7,5,'needle','尖刺守中'],
+ ['W','楔形軸',-2,10,8,7,'needle','楔形防禦持久'],['K','踢擊軸',10,2,-4,0,'flat','踢擊攻擊'],
+ ['TK','變換踢擊軸',10,3,-3,1,'flat','變換踢擊'],['J','跳躍軸',11,-4,-7,-4,'flat','跳躍攻擊'],
+ ['Z','Zap軸',8,4,0,2,'point','Zap平衡攻擊'],['Tr','渦輪軸',9,3,-2,2,'flat','渦輪加速'],
+ ['ATr','變換突進軸',12,-2,-5,0,'flat','變換突進'],['Op','操作軸',6,6,6,6,'point','操作平衡'],
+ ['M','融合軸',5,6,5,5,'point','融合平衡'],
+].map(a=>({code:a[0],name:a[1],atk:a[2],def:a[3],sta:a[4],burst:a[5],move:a[6],desc:a[7]}));
+function beyBitInfo(code){return BEY_BITS.find(b=>b.code===code)||BEY_BITS.find(b=>b.code==='F')}
+function beyStockParts(cfg){
+ const defR={'攻擊型':'3-60','防禦型':'5-60','持久型':'5-70','平衡型':'4-60'}[cfg.type]||'4-60';
+ const r=BEY_RATCHET_CODES.includes(cfg.ratchet)?cfg.ratchet:defR;
+ let bit=String(cfg.bit||'').trim().split(/\s+/).pop().replace(/軸$/,'');
+ if(!BEY_BITS.some(b=>b.code===bit))bit={'攻擊型':'F','防禦型':'N','持久型':'O','平衡型':'P'}[cfg.type]||'F';
+ return{ratchet:r,bit};
+}
+function beyBuild(cfg,ratchetCode,bitCode){
+ const stock=beyStockParts(cfg);
+ const r=beyRatchetInfo(BEY_RATCHET_CODES.includes(ratchetCode)?ratchetCode:stock.ratchet);
+ const b=beyBitInfo(bitCode||stock.bit);
+ const cl=v=>Math.max(20,Math.min(115,Math.round(v)));
+ const burstBase={'攻擊型':52,'防禦型':80,'持久型':70,'平衡型':66}[cfg.type]||66;
+ const sr=beyRatchetInfo(stock.ratchet),sb=beyBitInfo(stock.bit); // 刃數值含原廠件，改裝只算差值
+ const d=(a,b2)=>Math.round((a-b2)*0.8);
+ return Object.assign({},cfg,{
+  ratchet:r.code,bit:b.name+' '+b.code,bitCode:b.code,bitName:b.name,move:b.move,
+  combo:cfg.name+' '+r.code+b.code,
+  atk:cl(cfg.atk+d(r.atk+b.atk,sr.atk+sb.atk)),
+  def:cl(cfg.def+d(r.def+b.def,sr.def+sb.def)),
+  sta:cl(cfg.sta+d(r.sta+b.sta,sr.sta+sb.sta)),
+  burstRes:cl(burstBase+d(r.burst+b.burst,sr.burst+sb.burst)),weight:r.weight,
+  stockRatchet:stock.ratchet,stockBit:stock.bit,
+  isStock:r.code===stock.ratchet&&b.code===stock.bit});
+}
+function beyBuildById(id,ratchet,bit){const c=BEY_CONFIGS.find(x=>x.id===id)||BEY_CONFIGS[0];
+ return beyBuild(c,ratchet,bit)}
+function beyAiBuild(rng){
+ rng=rng||Math.random;
+ const cfg=BEY_CONFIGS[Math.floor(rng()*BEY_CONFIGS.length)];
+ const pool={'攻擊型':[['3-60','F'],['3-60','LF'],['9-60','GF'],['4-50','R'],['1-60','A'],['2-60','C'],['7-60','GF'],['3-70','LF']],
+  '防禦型':[['5-60','N'],['9-60','UN'],['5-80','HN'],['M-85','W'],['6-80','GN'],['3-80','N'],['7-80','UN']],
+  '持久型':[['5-70','O'],['9-60','DB'],['5-80','B'],['3-85','FB'],['7-70','LO'],['9-70','DB']],
+  '平衡型':[['4-60','P'],['5-60','GP'],['4-70','H'],['9-60','TP'],['6-60','T'],['4-60','Y']]}[cfg.type];
+ const pick=rng()<0.45?null:pool[Math.floor(rng()*pool.length)];
+ return pick?beyBuild(cfg,pick[0],pick[1]):beyBuild(cfg);
+}
+
 const BEY_STAKE=50000;
 function beyNewTop(cfg,side,power,rng){
  const a=(side===0?Math.PI:0)+(rng()-0.5)*0.35; // 左邊玩家、右邊AI，發射角度有誤差
  const rr=0.58+rng()*0.12;
  return {cfg,x:Math.cos(a)*rr,y:Math.sin(a)*rr,
   vx:-Math.cos(a)*0.5*(0.8+power*0.5)*(0.9+rng()*0.2),vy:(side===0?-1:1)*0.8*(0.7+power*0.6)*(0.9+rng()*0.2), // 雙方同為右旋
-  spin:84+16*power,burst:0,burstLimit:115+rng()*95,stun:0,angle:rng()*6.28,dead:false,out:false,burstDone:false};}
+  spin:84+16*power,burst:0,burstLimit:65+(cfg.burstRes||66)*0.75+rng()*95,stun:0,angle:rng()*6.28,dead:false,out:false,burstDone:false};}
 function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
  if(st.done)return st;
  st.t+=dt;
@@ -4844,14 +4941,14 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
   if(tp.dead||st.done)return;
   const c=tp.cfg,foe=st.tops[1-i];
   // 轉速衰減：持久越高掉越慢（攻擊型掉最快、持久型最慢）
-  tp.spin-=dt*(8.8-c.sta*0.062)*(0.55+tp.spin/130);
+  tp.spin-=dt*Math.max(1.4,7.9-c.sta*0.048)*(0.55+tp.spin/130)*(c.move==='flat'||c.move==='gear'?1.12:c.move==='orb'?0.88:1);
   tp.angle+=dt*(6+tp.spin*0.55)*(i===0?1:-1);
   const d=Math.hypot(tp.x,tp.y)||0.001,ux=tp.x/d,uy=tp.y/d;
   const tx=-uy,ty=ux; // 右旋繞場方向（雙方相同）
   // 走位：照類型真實打法（攻擊追打、防禦守中央、持久中圈繞、平衡看距離切換）
   const fx=foe.x-tp.x,fy=foe.y-tp.y,fd=Math.hypot(fx,fy)||1;
   let dvx=0,dvy=0,steer=2.0;
-  const maxV=0.85+c.atk*0.006;
+  const maxV=0.8+c.atk*0.008;
   if(c.type==='攻擊型'){ // 全速追打對手，繞外圈時齒輪加速
    dvx=fx/fd*maxV+tx*0.35;dvy=fy/fd*maxV+ty*0.35;steer=2.6;
   }else if(c.type==='防禦型'){ // 守中央，被推開慢慢回來
@@ -4864,6 +4961,14 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
    else{dvx=tx*0.7-ux*Math.max(0,d-0.62)*1.4;dvy=ty*0.7-uy*Math.max(0,d-0.62)*1.4}
    steer=2.2;
   }
+  { // 軸心走位真的影響軌跡：F追打/N守中/O外圈持久/GF齒輪外圈加速/P平衡
+   let bvx=dvx,bvy=dvy;
+   if(c.move==='flat'){bvx=fx/fd*maxV*1.08+tx*0.35;bvy=fy/fd*maxV*1.08+ty*0.35;steer=Math.max(steer,3.6)}
+   else if(c.move==='gear'){const want=0.82-0.5*Math.max(0,Math.sin(st.t*1.1+i*2.4));bvx=tx*maxV*0.95+ux*(want-d)*2.0+fx/fd*maxV*0.45;bvy=ty*maxV*0.95+uy*(want-d)*2.0+fy/fd*maxV*0.45;steer=Math.max(steer,3.2)}
+   else if(c.move==='needle'){bvx=-tp.x*1.7+tx*0.18;bvy=-tp.y*1.7+ty*0.18;steer=Math.max(steer,2.5)}
+   else if(c.move==='orb'){const want=0.6;bvx=tx*0.58+ux*(want-d)*1.7;bvy=ty*0.58+uy*(want-d)*1.7}
+   else{bvx=dvx*0.7+tx*0.2;bvy=dvy*0.7+ty*0.2}
+   dvx=dvx*0.45+bvx*0.55;dvy=dvy*0.45+bvy*0.55;}
   if(tp.stun>0){tp.stun-=dt;steer*=0.12} // 被重擊硬直：擊退飛得出去，才有擊飛/極限
   tp.vx+=(dvx-tp.vx)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
   tp.vy+=(dvy-tp.vy)*Math.min(1,steer*dt)+(rng()-0.5)*0.012;
@@ -4877,11 +4982,11 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
    const overPocket=Math.min(Math.abs(ang),Math.abs(Math.abs(ang)-Math.PI))<0.34;
    const xtremePocket=Math.abs(ang-Math.PI/2)<0.16; // 下方金色極限口（Xtreme Zone）
    const outSpeed=(tp.vx*tp.x+tp.vy*tp.y)/(dd||1);
-   if(xtremePocket&&outSpeed>0.64&&tp.spin<98){
+   if(xtremePocket&&outSpeed>0.68+(c.def-60)*0.0012+(c.weight||5)*0.006&&tp.spin<98){
     tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='極限';st.points=3;
     st.events.push({kind:'xtreme',who:i});return;
    }
-   if(overPocket&&outSpeed>0.62&&tp.spin<96){ // 被打進擊飛口（Over Zone）
+   if(overPocket&&outSpeed>0.66+(c.def-60)*0.0012+(c.weight||5)*0.006&&tp.spin<96){ // 被打進擊飛口（Over Zone）
     tp.out=true;tp.dead=true;st.done=true;st.winner=1-i;st.finish='擊飛';st.points=2;
     st.events.push({kind:'over',who:i});return;
    }
@@ -4890,8 +4995,8 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
    const vn=tp.vx*nx+tp.vy*ny;
    if(vn>0){tp.vx-=1.72*vn*nx;tp.vy-=1.72*vn*ny;
     tp.spin-=1.1;
-    if(c.type==='攻擊型'){ // X齒輪軌道：撞牆加速衝刺
-     tp.vx+=tx*0.55;tp.vy+=ty*0.55;st.events.push({kind:'dash',who:i});}
+    if(c.move==='gear'||c.move==='flat'||c.type==='攻擊型'){ // X齒輪軌道：齒輪/平頭軸撞牆加速衝刺
+     const dash=c.move==='gear'?0.8:0.55;tp.vx+=tx*dash;tp.vy+=ty*dash;st.events.push({kind:'dash',who:i});}
    }
   }
   if(tp.spin<=0){tp.spin=0;tp.dead=true;st.done=true;st.finish='停轉';st.points=1;
@@ -4910,11 +5015,11 @@ function beyStep(st,dt,rng){ // st:{tops:[a,b],t,done,winner,finish,events:[]}
   if(impact>0.02){
    const hit=(tp,foe,dir)=>{
     const power=impact*(0.5+foe.cfg.atk/105);
-    tp.vx+=dir*nx*power*(1.25-tp.cfg.def/220);
-    tp.vy+=dir*ny*power*(1.25-tp.cfg.def/220);
-    const dmg=Math.max(0.3,impact*8*(foe.cfg.atk/(tp.cfg.def*0.5+42))-1.0);
+    const kb=power*Math.max(0.55,1.25-tp.cfg.def/220-(tp.cfg.weight||5)*0.02);
+    tp.vx+=dir*nx*kb;tp.vy+=dir*ny*kb;
+    const dmg=Math.max(0.3,impact*10*(foe.cfg.atk/(tp.cfg.def*0.5+42))-1.0);
     tp.spin-=dmg;tp.stun=Math.max(tp.stun,impact*0.55);
-    tp.burst+=impact*22*(foe.cfg.atk/(tp.cfg.def*0.6+36))*(tp.cfg.type==='攻擊型'?1.2:1);
+    tp.burst+=Math.max(0,impact-0.12)*17*(foe.cfg.atk/(tp.cfg.def*0.45+30))*(72/Math.max(48,tp.cfg.burstRes||66));
    };
    hit(A,B,-1);hit(B,A,1);
    st.events.push({kind:'hit',x:(A.x+B.x)/2,y:(A.y+B.y)/2,power:impact});
@@ -4940,9 +5045,10 @@ function beySimulate(cfgA,cfgB,powerA,powerB,rng){
 }
 /*BEYSIM END*/
 window.__BEY_CONFIGS=BEY_CONFIGS;window.__beySimulate=beySimulate;window.__BEY_STAKE=BEY_STAKE;
+window.__beyBuild=beyBuild;window.__beyBuildById=beyBuildById;window.__BEY_RATCHETS=BEY_RATCHETS;window.__BEY_BITS=BEY_BITS;window.__beyAiBuild=beyAiBuild;
 let bey=null,beyRaf=0,beyPowerTimer=0,beyPollTimer=0;
 const BEY_FILTERS=['全部','BX','UX','CX','美版','亞版'];
-function beyRandomCfg(){return BEY_CONFIGS[Math.floor(Math.random()*BEY_CONFIGS.length)]}
+function beyRandomCfg(){return beyAiBuild()} // v2.9.47 AI自由組裝（合理搭配）
 function beySeedRng(seed){let a=seed>>>0;return ()=>{a|=0;a=a+0x6D2B79F5|0;
  let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
  return ((t^t>>>14)>>>0)/4294967296}} // 與雲端 beyRng 同算法，兩邊重播同一局
@@ -4950,7 +5056,7 @@ function beyFinishName(f){return {'停轉':'停轉','擊飛':'擊飛 Over Finish
 function openBey(){
  hideCasino();
  $('beyScreen').classList.remove('hidden');
- bey={mode:'pvp',phase:'waiting',mine:BEY_CONFIGS[0],ai:beyRandomCfg(),
+ bey={mode:'pvp',phase:'waiting',mine:beyBuild(BEY_CONFIGS[0]),ai:beyRandomCfg(),partTab:'blade',battleDone:false,ackRound:0,lastSeq:-1,launchRound:0,
   aiOpp:drawAiOpponents(1)[0],power:0.85,powerDir:1,st:null,
   score:[0,0],round:1,betPlaced:false,filter:'全部',fx:[],id:null,
   pvp:{state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
@@ -4959,22 +5065,31 @@ function openBey(){
  renderBey();
  beyStartQueue();
 }
-function beySides(){ // 左右顯示（PvP照伺服器順序，兩邊畫面一致）
+function beySides(){ // 自己永遠藍色、對手紅色（PvP/AI都一樣），名字標籤分得清
  if(bey.mode==='pvp'&&bey.pvp.state==='room'&&bey.pvp.players.length===2){
-  return bey.pvp.players.map((pl,i)=>({cfg:BEY_CONFIGS.find(c=>c.id===pl.cfgId)||bey.mine,
-   label:pl.name+(i===bey.pvp.myIndex?'（你）':'')+(pl.submitted?'・已發射':''),
+  return bey.pvp.players.map((pl,i)=>({cfg:beyBuildById(pl.cfgId,pl.ratchet,pl.bit),
+   playerName:pl.name,isMe:i===bey.pvp.myIndex,team:i===bey.pvp.myIndex?'blue':'red',
+   submitted:!!pl.submitted,score:bey.score[i]||0,
+   label:pl.name+(i===bey.pvp.myIndex?'（你）':'')+(pl.submitted?'・已發射 ✅':'・等待發射'),
    skin:pl.skin}))}
- if(bey.mode==='pvp')return [{cfg:bey.mine,label:curName+'（你）',skin:wallet.skin||'jj'},
-  {cfg:Object.assign({},bey.mine,{color:'#5a6478',name:'等待玩家加入…'}),
-   label:'⏳ 等待玩家',skin:'jj'}];
- return [{cfg:bey.mine,label:curName+'（你）',skin:wallet.skin||'jj'},
-  {cfg:bey.ai,label:bey.aiOpp.name+'（AI）',skin:bey.aiOpp.skin}];
+ if(bey.mode==='pvp')return [{cfg:bey.mine,playerName:curName,isMe:true,team:'blue',submitted:!!bey.pvp.submitted,score:bey.score[0]||0,label:curName+'（你）',skin:wallet.skin||'jj'},
+  {cfg:Object.assign({},bey.mine,{color:'#5a6478',name:'等待玩家加入…',combo:'等待玩家加入…'}),
+   playerName:'等待玩家',isMe:false,team:'red',submitted:false,score:bey.score[1]||0,label:'⏳ 等待玩家',skin:'jj'}];
+ return [{cfg:bey.mine,playerName:curName,isMe:true,team:'blue',submitted:false,score:bey.score[0]||0,label:curName+'（你）',skin:wallet.skin||'jj'},
+  {cfg:bey.ai,playerName:bey.aiOpp.name,isMe:false,team:'red',submitted:false,score:bey.score[1]||0,label:bey.aiOpp.name+'（AI）',skin:bey.aiOpp.skin}];
+}
+function beyStatBars(cfg,mini){
+ const rows=[['攻擊',cfg.atk,'#ff5a4a'],['防禦',cfg.def,'#2e9be6'],['持久',cfg.sta,'#37e08a'],['爆裂抗性',cfg.burstRes,'#ffd76a']];
+ return '<div class="beyStats'+(mini?' mini':'')+'">'+rows.map(r=>
+  '<div class="beyStat"><span>'+r[0]+'</span><i><b style="width:'+Math.min(100,r[1]/1.2)+'%;background:'+r[2]+'"></b></i><em>'+r[1]+'</em></div>').join('')+'</div>';
 }
 function beyTopHTML(side){
  const cfg=side.cfg;
- return '<div class="beySide"><img class="beySideAva" src="sprites/'+skinSprite(side.skin)+'.webp?v=305" alt="">'
-  +'<div class="beySideTxt"><div class="beySideName">'+escHtml(side.label)+'・'+cfg.name+'</div>'
-  +'<div class="beySideSub">'+cfg.code+' '+cfg.series+'・'+cfg.region+'・'+cfg.type+'・'+cfg.ratchet+'・'+cfg.bit+'</div></div></div>';
+ return '<div class="beySide '+side.team+'"><img class="beySideAva" src="sprites/'+skinSprite(side.skin)+'.webp?v=305" alt="">'
+  +'<div class="beySideTxt"><div class="beySideName"><span class="beyDot '+side.team+'"></span>'+escHtml(side.label)+'</div>'
+  +'<div class="beyCombo">'+escHtml(cfg.combo||cfg.name)+(cfg.isStock?'（原廠）':'（改裝）')+'</div>'
+  +'<div class="beySideSub">'+cfg.code+' '+cfg.series+'・'+cfg.region+'・'+cfg.type+'・固鎖 '+cfg.ratchet+'・軸心 '+cfg.bit+'</div>'
+  +beyStatBars(cfg,true)+'</div></div>';
 }
 function renderBey(){
  const s=$('beyScreen');if(!s||!bey)return;
@@ -5015,27 +5130,51 @@ function renderBey(){
   +'<button class="btn beyModeBtn'+(pvp?' on':'')+'" data-beymode="pvp" '+(modeLock?'disabled':'')+'>👥 玩家vs玩家</button>'
   +'<button class="btn beyModeBtn'+(!pvp?' on':'')+'" data-beymode="ai" '+(modeLock?'disabled':'')+'>🤖 跟AI打</button></div>'
   +'<div class="bjLed"><div><small>錢包</small><b>'+fmt(dispBal)+'</b></div>'
-  +'<div><small>第'+bey.round+'局比分</small><b class="beyScore">'+bey.score[0]+' : '+bey.score[1]+'</b></div>'
+  +'<div><small>第'+bey.round+'局比分（藍=你 紅=對手）</small><b class="beyScore"><span class="'+sides[0].team+'">'+sides[0].score+'</span> : <span class="'+sides[1].team+'">'+sides[1].score+'</span></b></div>'
   +'<div><small>本場下注</small><b>'+fmt(BEY_STAKE)+'</b></div></div>'
   +'<div class="beyVersus">'+beyTopHTML(sides[0])+'<div class="beyVs">VS</div>'+beyTopHTML(sides[1])+'</div>'
   +'<div class="beyArenaWrap"><canvas id="beyCanvas" width="720" height="720"></canvas></div>'
   +'<div class="bjMsg beyMsg">'+bey.msg+'</div>'
   +'<div class="beyPoints">停轉1分・擊飛2分・爆裂2分・極限3分（金色口）</div>'
   +(bey.phase==='power'?'<div class="beyPower"><i style="width:'+Math.round(bey.power*100)+'%"></i><span>發射力道 '+Math.round(bey.power*100)+'%</span></div>':'')
-  +'<div class="beyFilters">'+BEY_FILTERS.map(f=>
-   '<button class="btn beyFilter'+(bey.filter===f?' on':'')+'" data-beyfilter="'+f+'" '+(gridLock?'disabled':'')+'>'+f+'</button>').join('')+'</div>'
-  +'<div class="beyGrid">'+list.map(c=>
-   '<button class="btn beyPick'+(bey.mine.id===c.id?' on':'')+'" data-beypick="'+c.id+'" '+(gridLock?'disabled':'')+'>'
-   +'<b style="color:'+c.color+'">●</b> '+c.name+'<small>'+c.code+' '+c.series+'・'+c.region+'・'+c.type+'</small>'
-   +'<small>'+c.ratchet+'・'+c.bit+'・攻'+c.atk+' 防'+c.def+' 持'+c.sta+'</small></button>').join('')+'</div>'
+  +'<div class="beyBuild"><div class="beyBuildName">🔧 我的組裝：<b>'+escHtml(bey.mine.combo)+'</b>'
+  +(bey.mine.isStock?'（原廠配置）':'（改裝）')
+  +' <button class="btn beyStockBtn" id="beyStock" '+(gridLock?'disabled':'')+'>↩ 回原廠</button>'
+  +'<small>（攻/防/持/爆裂看上方藍框，即時更新）</small></div></div>'
+  +'<div class="beyPartTabs">'
+  +[['blade','1️⃣ 刃'],['ratchet','2️⃣ 固鎖'],['bit','3️⃣ 軸心']].map(t=>
+   '<button class="btn beyPartTab'+(bey.partTab===t[0]?' on':'')+'" data-beypart="'+t[0]+'" '+(gridLock?'disabled':'')+'>'+t[1]+'</button>').join('')
+  +'</div>'
+  +(bey.partTab==='blade'
+   ?'<div class="beyFilters">'+BEY_FILTERS.map(f=>
+     '<button class="btn beyFilter'+(bey.filter===f?' on':'')+'" data-beyfilter="'+f+'" '+(gridLock?'disabled':'')+'>'+f+'</button>').join('')+'</div>'
+    +'<div class="beyGrid">'+list.map(c=>{const st=beyBuild(c);return '<button class="btn beyPick'+(bey.mine.id===c.id?' on':'')+'" data-beypick="'+c.id+'" '+(gridLock?'disabled':'')+'>'
+     +'<b style="color:'+c.color+'">●</b> '+c.name+'<small>'+c.code+' '+c.series+'・'+c.region+'・'+c.type+'</small>'
+     +'<small>原廠 '+st.ratchet+st.bitCode+'・攻'+st.atk+' 防'+st.def+' 持'+st.sta+' 爆'+st.burstRes+'</small></button>'}).join('')+'</div>'
+   :bey.partTab==='ratchet'
+   ?'<div class="beyGrid beyPartGrid">'+BEY_RATCHETS.map(r=>
+     '<button class="btn beyPick'+(bey.mine.ratchet===r.code?' on':'')+'" data-beyratchet="'+r.code+'" '+(gridLock?'disabled':'')+'>'
+     +r.code+(r.code===bey.mine.stockRatchet?'（原廠）':'')+'<small>'+r.desc+'</small>'
+     +'<small>攻'+(r.atk>=0?'+':'')+r.atk+' 防'+(r.def>=0?'+':'')+r.def+' 持'+(r.sta>=0?'+':'')+r.sta+' 爆'+(r.burst>=0?'+':'')+r.burst+'</small></button>').join('')+'</div>'
+   :'<div class="beyGrid beyPartGrid">'+BEY_BITS.map(b=>
+     '<button class="btn beyPick'+(bey.mine.bitCode===b.code?' on':'')+'" data-beybit="'+b.code+'" '+(gridLock?'disabled':'')+'>'
+     +b.code+' '+b.name+(b.code===bey.mine.stockBit?'（原廠）':'')+'<small>'+b.desc+'</small>'
+     +'<small>攻'+(b.atk>=0?'+':'')+b.atk+' 防'+(b.def>=0?'+':'')+b.def+' 持'+(b.sta>=0?'+':'')+b.sta+' 爆'+(b.burst>=0?'+':'')+b.burst+'</small></button>').join('')+'</div>')
   +mainBtn+(subBtns?'<div class="beySubBtns">'+subBtns+'</div>':'')
   +'</div>';
  const ng=s.querySelector('.beyGrid');if(ng)ng.scrollTop=oldScroll;
+ const beySyncPick=()=>{if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick')&&!bey.pvp.submitted)
+   beyApi('pick').then(j=>beyApplyView(j))};
  s.querySelectorAll('[data-beypick]').forEach(b=>b.onclick=()=>{
-  bey.mine=BEY_CONFIGS.find(c=>c.id===b.dataset.beypick);sfx('chip');
-  if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick')&&!bey.pvp.submitted)
-   beyApi('pick').then(j=>beyApplyView(j));
-  renderBey()});
+  bey.mine=beyBuildById(b.dataset.beypick);sfx('chip');beySyncPick();renderBey()});
+ s.querySelectorAll('[data-beyratchet]').forEach(b=>b.onclick=()=>{
+  bey.mine=beyBuild(bey.mine,b.dataset.beyratchet,bey.mine.bitCode);sfx('chip');beySyncPick();renderBey()});
+ s.querySelectorAll('[data-beybit]').forEach(b=>b.onclick=()=>{
+  bey.mine=beyBuild(bey.mine,bey.mine.ratchet,b.dataset.beybit);sfx('chip');beySyncPick();renderBey()});
+ s.querySelectorAll('[data-beypart]').forEach(b=>b.onclick=()=>{
+  bey.partTab=b.dataset.beypart;sfx('chip');renderBey()});
+ const stockBtn=$('beyStock');if(stockBtn)stockBtn.onclick=()=>{
+  bey.mine=beyBuildById(bey.mine.id);sfx('chip');beySyncPick();renderBey()};
  s.querySelectorAll('[data-beyfilter]').forEach(b=>b.onclick=()=>{
   bey.filter=b.dataset.beyfilter;sfx('chip');renderBey()});
  s.querySelectorAll('[data-beymode]').forEach(b=>b.onclick=()=>beySwitchMode(b.dataset.beymode));
@@ -5087,7 +5226,8 @@ function beyApi(act,extra){
  const base=cloudBase()||'https://jj-casino.onrender.com';
  return fetch(base+'/api/bey/'+act,{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify(Object.assign({name:curName,authToken:authToken||undefined,
-   skin:wallet.skin||'jj',cfgId:bey?bey.mine.id:undefined},extra||{}))})
+   skin:wallet.skin||'jj',cfgId:bey?bey.mine.id:undefined,
+   ratchet:bey?bey.mine.ratchet:undefined,bit:bey?bey.mine.bitCode:undefined},extra||{}))})
   .then(r=>r.json()).catch(()=>null);
 }
 function beyStopPoll(){clearInterval(beyPollTimer);beyPollTimer=0}
@@ -5095,11 +5235,11 @@ function beyStartPoll(){
  beyStopPoll();
  beyPollTimer=setInterval(async()=>{
   if(!bey||bey.mode!=='pvp'){beyStopPoll();return}
-  const j=await beyApi('poll');
+  const j=await beyApi(bey.phase==='battle'&&bey.battleDone?'ack':'poll'); // 動畫播完用ack推進，遺失也由輪詢補上
   if(!j)return;
   if(j.state==='none'&&bey.phase==='waiting'){beyStartQueue();return}
   beyApplyView(j);
- },1200);
+ },700);
 }
 async function beyStartQueue(){
  if(!bey||bey.mode!=='pvp')return;
@@ -5130,12 +5270,16 @@ function beyApplyView(j,force){
  }
  if(j.state!=='room'||!j.room)return;
  const room=j.room;
- if(bey.phase==='battle'&&room.phase!=='battle'&&!force){
+ if(room.id!==bey.pvp.roomId){bey.lastSeq=-1;bey.launchRound=0;bey.battleDone=false}
+ if(room.seq!=null&&room.seq<bey.lastSeq)return; // 舊輪詢回應不蓋新狀態（誤報對方沒發射主因）
+ if(room.seq!=null)bey.lastSeq=room.seq;
+ if(bey.phase==='battle'&&room.phase!=='battle'&&!force&&!bey.battleDone){
   bey.pvp.pendingView=j;return; // 動畫播完再套用下一階段，不劇透比分
  }
  bey.pvp.state='room';bey.pvp.roomId=room.id;bey.pvp.myIndex=room.myIndex;
  bey.pvp.players=room.players;bey.pvp.escrow=room.escrow;bey.pvp.deadline=room.deadline;
- bey.pvp.submitted=!!(room.players[room.myIndex]&&room.players[room.myIndex].submitted);
+ bey.pvp.submitted=!!(room.players[room.myIndex]&&room.players[room.myIndex].submitted)
+  ||(bey.launchRound===room.round&&bey.pvp.submitted&&room.phase==='pick'); // 本局已上報發射不被舊狀態打回
  if(room.escrow&&!bey.pvp.appliedSettle)window.__beyPvpLock=true;
  if(room.phase==='battle'&&room.result){
   if(room.result.round!==bey.pvp.lastBattleRound){
@@ -5152,11 +5296,12 @@ function beyApplyView(j,force){
  bey.phase='pick';bey.round=room.round;bey.score=room.score.slice();bey.st=null;
  const opp=room.players[1-room.myIndex];
  const secs=Math.max(0,Math.ceil((room.deadline-Date.now())/1000));
- bey.msg=bey.pvp.submitted?'⏳ 已發射，等 '+opp.name+' 發射…'
-  :(room.escrow?'🌀 第'+room.round+'局，選陀螺發射！對手 '+opp.name+(opp.submitted?' 已發射':'')
+ bey.msg=bey.pvp.submitted?(opp.submitted?'✅ 雙方都已發射，開打！':'⏳ 你已發射 ✅，等 '+opp.name+' 發射…')
+  :(opp.submitted?'⚡ '+opp.name+' 已發射 ✅，輪到你發射！'
+   :room.escrow?'🌀 第'+room.round+'局，選陀螺發射！對手 '+opp.name+' 等待發射'
                :'👥 配對成功！對手 '+opp.name+'，雙方發射才扣注 '+fmt(BEY_STAKE))
   +'（'+secs+'秒）';
- const sig=JSON.stringify([room.phase,room.round,room.players,room.escrow,room.score,Math.ceil(secs/5)]);
+ const sig=JSON.stringify([room.seq,room.phase,room.round,room.players,room.escrow,room.score,Math.ceil(secs/5)]);
  if(sig!==bey.pvp.sig||force){bey.pvp.sig=sig;if(bey.phase!=='power')renderBey()}
 }
 function beyApplyAbort(room){
@@ -5191,12 +5336,13 @@ function beyApplyDone(room){
 }
 function beyStartPvpBattle(room){
  const r=room.result,rng=beySeedRng(r.seed);
- const cfgA=BEY_CONFIGS.find(c=>c.id===r.cfgIds[0])||bey.mine;
- const cfgB=BEY_CONFIGS.find(c=>c.id===r.cfgIds[1])||bey.ai;
+ const builds=r.builds||r.cfgIds.map(id=>({cfgId:id}));
+ const cfgA=beyBuildById(builds[0].cfgId,builds[0].ratchet,builds[0].bit);
+ const cfgB=beyBuildById(builds[1].cfgId,builds[1].ratchet,builds[1].bit);
  bey.st={tops:[beyNewTop(cfgA,0,r.powers[0],rng),beyNewTop(cfgB,1,r.powers[1],rng)],
   t:0,done:false,winner:-1,finish:'',points:0,events:[]};
- bey.phase='battle';bey.fx=[];
- bey.msg='3・2・1・發射！'+room.players[0].name+' VS '+room.players[1].name;
+ bey.phase='battle';bey.fx=[];bey.battleDone=false;
+ bey.msg='3・2・1・發射！'+room.players[0].name+' '+cfgA.combo+' VS '+room.players[1].name+' '+cfgB.combo;
  renderBey();
  beyAnimate(rng,()=>{
   const winRound=r.winner===bey.pvp.myIndex;
@@ -5206,11 +5352,12 @@ function beyStartPvpBattle(room){
   bey.msg=roundTitle+'・比分 '+r.score[0]+' : '+r.score[1];
   drawBeyArena();
   const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
-  beyApi('ack').then(j=>{
+  bey.battleDone=true; // 動畫播完：之後輪詢可直接套用下一局，不卡在對戰中
+  (async()=>{for(let k=0;k<5;k++){const j=await beyApi('ack');
+    if(j&&j.ok){beyApplyView(j,true);if(bey.phase!=='battle')return}
+    await new Promise(r=>setTimeout(r,700))}
    const pending=bey.pvp.pendingView;bey.pvp.pendingView=null;
-   if(j&&j.ok)beyApplyView(j,true);
-   else if(pending)beyApplyView(pending,true);
-  });
+   if(pending)beyApplyView(pending,true)})();
  });
 }
 function beyAnimate(rng,onDone){
@@ -5263,12 +5410,16 @@ function beyLaunchBtn(){
  if(bey.phase==='power'){
   clearInterval(beyPowerTimer);sfx('chip');
   if(bey.mode==='pvp'){ // 提交發射，伺服器判定；雙方都提交才扣注開打
-   bey.phase='pick';bey.pvp.submitted=true;
-   bey.msg='⏳ 已發射，等對手發射…';renderBey();
-   beyApi('launch',{power:Math.round(bey.power*1000)/1000}).then(j=>{
-    if(!j||!j.ok){bey.pvp.submitted=false;
-     bey.msg='🌀 '+(j&&j.msg?j.msg:'連不上雲端，再發射一次');renderBey();return}
-    beyApplyView(j,true)});
+   bey.phase='pick';bey.pvp.submitted=true;bey.launchRound=bey.round;
+   bey.msg='⏳ 已發射 ✅，等對手發射…';renderBey();
+   const pw=Math.round(bey.power*1000)/1000,lr=bey.round;
+   (async()=>{for(let k=0;k<5;k++){const j=await beyApi('launch',{power:pw});
+     if(j&&j.ok){beyApplyView(j,true);return}
+     if(!bey||bey.mode!=='pvp'||bey.round!==lr)return;
+     bey.msg='⏳ 發射上報中…（自動重試）';const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
+     await new Promise(r=>setTimeout(r,700))}
+    if(bey&&bey.mode==='pvp'&&bey.round===lr){bey.pvp.submitted=false;bey.launchRound=0;
+     bey.msg='🌀 連不上雲端，再按一次發射';renderBey()}})();
    return;
   }
   if(!bey.betPlaced){ // 整場只扣一次注
@@ -5281,7 +5432,7 @@ function beyLaunchBtn(){
                 beyNewTop(bey.ai,1,aiPower,Math.random)],
    t:0,done:false,winner:-1,finish:'',points:0,events:[]};
   bey.phase='battle';bey.fx=[];
-  bey.msg='3・2・1・發射！'+bey.mine.name+' VS '+bey.aiOpp.name+' 的 '+bey.ai.name;
+  bey.msg='3・2・1・發射！'+curName+' '+bey.mine.combo+' VS '+bey.aiOpp.name+' '+bey.ai.combo;
   renderBey();
   beyAnimate(Math.random,beyRoundDone);
  }
@@ -5289,101 +5440,135 @@ function beyLaunchBtn(){
 function drawBeyTop(ctx,tp,cx,cy,scale){
  const c=tp.cfg,r=0.135*scale;
  const x=cx+tp.x*scale,y=cy+tp.y*scale;
+ const team=tp.team==='red'?'#e23b3b':'#2470e0'; // 自己藍、對手紅
+ const teamDark=tp.team==='red'?'#7a1414':'#123a7a';
  ctx.save();ctx.translate(x,y);
- // 地面影子（俯視光影）
  ctx.fillStyle='rgba(0,0,0,.45)';ctx.beginPath();ctx.ellipse(4,r*0.5,r*1.02,r*0.46,0,0,7);ctx.fill();
- if(tp.burstDone){ // 爆裂：刃/棘輪/軸心三件散開＋火花
-  [[-r*1.6,-r*0.8,c.color],[r*1.5,-r*0.5,c.color2],[0,r*1.2,'#c0c8d8']].forEach(p=>{
+ if(tp.burstDone){ // 爆裂：刃/固鎖/軸心三件散開
+  [[-r*1.6,-r*0.8,team],[r*1.5,-r*0.5,'#ffd76a'],[0,r*1.2,'#c0c8d8']].forEach(p=>{
    const mg=ctx.createRadialGradient(p[0]-r*0.2,p[1]-r*0.2,r*0.1,p[0],p[1],r*0.6);
    mg.addColorStop(0,'#ffffff');mg.addColorStop(0.35,p[2]);mg.addColorStop(1,'#22222c');
    ctx.fillStyle=mg;ctx.beginPath();ctx.arc(p[0],p[1],r*0.55,0,7);ctx.fill();
    ctx.strokeStyle='#16161e';ctx.lineWidth=3;ctx.stroke()});
-  ctx.restore();return;
- }
+  ctx.restore();
+ }else{
  ctx.rotate(tp.angle);
- // 金屬刃齒：漸層＋高光邊
- for(let k=0;k<c.teeth;k++){const a=k/c.teeth*Math.PI*2;
+ for(let k=0;k<c.teeth;k++){const a=k/c.teeth*Math.PI*2; // 刃齒=隊伍色，一眼分清
   ctx.save();ctx.rotate(a);
   const mg=ctx.createLinearGradient(0,-r*0.4,r*1.2,r*0.4);
-  mg.addColorStop(0,'#f4f7ff');mg.addColorStop(0.3,c.color);mg.addColorStop(1,'#1c1c26');
+  mg.addColorStop(0,'#f4f7ff');mg.addColorStop(0.3,team);mg.addColorStop(1,teamDark);
   ctx.fillStyle=mg;
   ctx.beginPath();ctx.moveTo(r*0.5,-r*0.36);ctx.lineTo(r*1.22,0);ctx.lineTo(r*0.5,r*0.36);
   ctx.closePath();ctx.fill();ctx.strokeStyle='rgba(10,10,16,.65)';ctx.lineWidth=2;ctx.stroke();
-  ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=2;
+  ctx.strokeStyle='rgba(255,255,255,.8)';ctx.lineWidth=2;
   ctx.beginPath();ctx.moveTo(r*0.55,-r*0.3);ctx.lineTo(r*1.14,-r*0.03);ctx.stroke();
   ctx.restore()}
- // 刃盤（金屬放射漸層）
  let g=ctx.createRadialGradient(-r*0.3,-r*0.3,r*0.1,0,0,r*0.88);
- g.addColorStop(0,'#ffffff');g.addColorStop(0.28,c.color);g.addColorStop(0.78,'#34343f');g.addColorStop(1,'#14141c');
+ g.addColorStop(0,'#ffffff');g.addColorStop(0.28,team);g.addColorStop(0.78,teamDark);g.addColorStop(1,'#14141c');
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*0.84,0,7);ctx.fill();
- ctx.strokeStyle='rgba(10,10,16,.7)';ctx.lineWidth=3;ctx.stroke();
- // 棘輪環＋刻痕
- g=ctx.createRadialGradient(-r*0.2,-r*0.2,r*0.05,0,0,r*0.56);
- g.addColorStop(0,'#ffffff');g.addColorStop(0.4,c.color2);g.addColorStop(1,'#5a4a1a');
+ ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.stroke();
+ // 內圈保留刃本身顏色
+ g=ctx.createRadialGradient(-r*0.15,-r*0.15,r*0.05,0,0,r*0.56);
+ g.addColorStop(0,'#ffffff');g.addColorStop(0.4,c.color);g.addColorStop(1,'#22222c');
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*0.54,0,7);ctx.fill();ctx.stroke();
  ctx.strokeStyle='rgba(20,20,28,.55)';ctx.lineWidth=3;
  for(let k=0;k<12;k++){const a=k/12*Math.PI*2;
   ctx.beginPath();ctx.moveTo(Math.cos(a)*r*0.44,Math.sin(a)*r*0.44);
   ctx.lineTo(Math.cos(a)*r*0.53,Math.sin(a)*r*0.53);ctx.stroke()}
- // 軸心＋中心螺絲高光
  g=ctx.createRadialGradient(-r*0.08,-r*0.08,2,0,0,r*0.28);
  g.addColorStop(0,'#ffffff');g.addColorStop(0.55,'#aeb8cc');g.addColorStop(1,'#3a4256');
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,r*0.27,0,7);ctx.fill();ctx.stroke();
  ctx.fillStyle='rgba(255,255,255,.9)';ctx.beginPath();ctx.arc(-r*0.09,-r*0.1,r*0.07,0,7);ctx.fill();
- // 旋轉殘影弧
  if(tp.spin>8){ctx.strokeStyle='rgba(255,255,255,'+Math.min(0.55,tp.spin/200)+')';
   ctx.lineWidth=r*0.17;ctx.lineCap='round';
   ctx.beginPath();ctx.arc(0,0,r*1.04,tp.angle*0.3,tp.angle*0.3+2.3);ctx.stroke();
-  ctx.strokeStyle='rgba(255,215,106,'+Math.min(0.4,tp.spin/280)+')';
-  ctx.beginPath();ctx.arc(0,0,r*1.16,tp.angle*0.3+3.1,tp.angle*0.3+4.6);ctx.stroke()}
+  ctx.strokeStyle=team;ctx.globalAlpha=Math.min(0.55,tp.spin/220);
+  ctx.beginPath();ctx.arc(0,0,r*1.16,tp.angle*0.3+3.1,tp.angle*0.3+4.6);ctx.stroke();ctx.globalAlpha=1}
  ctx.restore();
- // 轉速條
- const w=r*2.1,bx=x-w/2,by=y-r*1.6;
- ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(bx-2,by-2,w+4,12);
- ctx.fillStyle=tp.spin>45?'#37e08a':tp.spin>20?'#ffd76a':'#ff5a4a';
- ctx.fillRect(bx,by,w*Math.max(0,Math.min(1,tp.spin/100)),8);
+ }
+ // 名字標籤（隊伍色藥丸＋白字）＋轉速條，位置由 drawBeyArena 防重疊調整
+ const label=tp.label||'';
+ ctx.font='900 '+Math.max(17,Math.round(scale*0.052))+'px sans-serif';
+ const tw=ctx.measureText(label).width+22,lx=Math.max(4,Math.min(cx*2-tw-4,x-tw/2));
+ const ly=Math.max(4,(tp.labelY!=null?tp.labelY:y-r*2.35));
+ ctx.fillStyle=team;ctx.strokeStyle='#fff';ctx.lineWidth=2.5;
+ ctx.beginPath();ctx.roundRect(lx,ly,tw,30,15);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.fillText(label,lx+tw/2,ly+16);
+ const w=r*2.1,bx=x-w/2,by=ly+34;
+ ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(bx-2,by-2,w+4,12);
+ ctx.fillStyle=team;ctx.fillRect(bx,by,w*Math.max(0,Math.min(1,tp.spin/100)),8);
 }
 function drawBeyArena(){
  const cv=$('beyCanvas');if(!cv||!bey)return;
- const ctx=cv.getContext('2d'),S=cv.width,cx=S/2,cy=S/2,scale=S*0.455;
+ const ctx=cv.getContext('2d'),S=cv.width,cx=S/2,cy=S/2,scale=S*0.43;
  ctx.clearRect(0,0,S,S);
- // 競技盤外框（俯視、金屬邊＋螺絲）
- let g=ctx.createRadialGradient(cx,cy,scale*0.2,cx,cy,scale*1.1);
- g.addColorStop(0,'#3a4a66');g.addColorStop(0.85,'#1c2739');g.addColorStop(1,'#0c1220');
- ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*1.09,0,7);ctx.fill();
- ctx.strokeStyle='#ffd76a';ctx.lineWidth=6;ctx.stroke();
- for(let k=0;k<12;k++){const a=k/12*Math.PI*2,sx=cx+Math.cos(a)*scale*1.04,sy=cy+Math.sin(a)*scale*1.04;
+ /* 亞版 X 盤（Beyblade X Stadium）：圓形碗狀盤＋盤緣齒輪軌道 Xtreme Line
+    ＋左右擊飛口 Over Zone＋下方極限口 Xtreme Zone，俯視金屬質感 */
+ // 外殼（深色塑膠＋金屬邊＋螺絲）
+ let g=ctx.createRadialGradient(cx-scale*0.3,cy-scale*0.35,scale*0.2,cx,cy,scale*1.16);
+ g.addColorStop(0,'#4a5872');g.addColorStop(0.8,'#232f45');g.addColorStop(1,'#0b1120');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*1.14,0,7);ctx.fill();
+ ctx.strokeStyle='#c8d2e4';ctx.lineWidth=5;ctx.stroke();
+ for(let k=0;k<12;k++){const a=k/12*Math.PI*2+0.26,sx=cx+Math.cos(a)*scale*1.085,sy=cy+Math.sin(a)*scale*1.085;
   const sg=ctx.createRadialGradient(sx-3,sy-3,1,sx,sy,9);
   sg.addColorStop(0,'#fff');sg.addColorStop(1,'#5a6478');
-  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,8,0,7);ctx.fill()}
- // 盤面（藍色競技場＋放射紋＋同心圈）
- g=ctx.createRadialGradient(cx-scale*0.25,cy-scale*0.3,40,cx,cy,scale);
- g.addColorStop(0,'#4a9be0');g.addColorStop(0.55,'#1f62a8');g.addColorStop(0.88,'#123f74');g.addColorStop(1,'#0a2a52');
+  ctx.fillStyle=sg;ctx.beginPath();ctx.arc(sx,sy,8,0,7);ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.5)';ctx.lineWidth=2;ctx.stroke()}
+ // 碗狀盤面：外高內低同心坡面陰影
+ g=ctx.createRadialGradient(cx-scale*0.22,cy-scale*0.28,scale*0.08,cx,cy,scale);
+ g.addColorStop(0,'#7db8ec');g.addColorStop(0.42,'#2e74bc');g.addColorStop(0.75,'#174a84');
+ g.addColorStop(0.93,'#0e3464');g.addColorStop(1,'#082448');
  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale,0,7);ctx.fill();
- ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=3;
- for(let k=0;k<24;k++){const a=k/24*Math.PI*2;
-  ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale*0.18,cy+Math.sin(a)*scale*0.18);
-  ctx.lineTo(cx+Math.cos(a)*scale*0.97,cy+Math.sin(a)*scale*0.97);ctx.stroke()}
- [0.72,0.45,0.18].forEach(f=>{ctx.strokeStyle='rgba(255,255,255,.4)';ctx.lineWidth=4;
+ [0.86,0.68,0.5,0.32].forEach((f,i)=>{ // 坡面圈
+  ctx.strokeStyle=i%2?'rgba(0,0,0,.22)':'rgba(255,255,255,.20)';ctx.lineWidth=scale*0.035;
   ctx.beginPath();ctx.arc(cx,cy,scale*f,0,7);ctx.stroke()});
- // 齒輪軌道 Xtreme Line（外圈金色齒）
- ctx.strokeStyle='rgba(255,215,106,.9)';ctx.lineWidth=12;ctx.setLineDash([18,13]);
- ctx.beginPath();ctx.arc(cx,cy,scale*0.93,0,7);ctx.stroke();ctx.setLineDash([]);
- // 左右擊飛口 Over Zone＋下方極限口 Xtreme Zone（金色）
- [[-1,0,'擊飛口2分','#ff5a4a'],[1,0,'擊飛口2分','#ff5a4a'],[0,1,'極限口3分','#ffd76a']].forEach(p=>{
-  const px=cx+p[0]*scale*0.99,py=cy+p[1]*scale*0.99;
-  ctx.fillStyle='#07070e';
-  ctx.beginPath();ctx.ellipse(px,py,p[0]?scale*0.13:scale*0.24,p[0]?scale*0.3:scale*0.13,0,0,7);ctx.fill();
-  ctx.strokeStyle=p[3];ctx.lineWidth=6;ctx.stroke();
-  ctx.fillStyle=p[3];ctx.font='900 '+Math.round(S*0.03)+'px sans-serif';ctx.textAlign='center';
-  ctx.fillText(p[2],px,py-(p[1]?scale*0.2:scale*0.37));});
- ctx.fillStyle='rgba(255,255,255,.2)';ctx.font='900 '+Math.round(S*0.1)+'px sans-serif';
- ctx.textAlign='center';ctx.fillText('X',cx,cy+S*0.035);
+ ctx.strokeStyle='rgba(255,255,255,.10)';ctx.lineWidth=3;
+ for(let k=0;k<36;k++){const a=k/36*Math.PI*2;
+  ctx.beginPath();ctx.moveTo(cx+Math.cos(a)*scale*0.16,cy+Math.sin(a)*scale*0.16);
+  ctx.lineTo(cx+Math.cos(a)*scale*0.9,cy+Math.sin(a)*scale*0.9);ctx.stroke()}
+ // 中央平坦區＋X標誌
+ g=ctx.createRadialGradient(cx-20,cy-24,8,cx,cy,scale*0.2);
+ g.addColorStop(0,'#a8d4f6');g.addColorStop(1,'#2e74bc');
+ ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,scale*0.19,0,7);ctx.fill();
+ ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=4;ctx.stroke();
+ ctx.fillStyle='rgba(255,255,255,.35)';ctx.font='900 '+Math.round(S*0.085)+'px sans-serif';
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('X',cx,cy+2);
+ // 齒輪軌道 Xtreme Line：盤緣一圈真齒條（金色梯形齒，齒輪軸咬合加速）
+ for(let k=0;k<56;k++){const a=k/56*Math.PI*2;
+  ctx.save();ctx.translate(cx+Math.cos(a)*scale*0.945,cy+Math.sin(a)*scale*0.945);ctx.rotate(a+Math.PI/2);
+  const tg=ctx.createLinearGradient(0,-scale*0.03,0,scale*0.03);
+  tg.addColorStop(0,'#fff2c0');tg.addColorStop(0.5,'#e8a020');tg.addColorStop(1,'#8a5a08');
+  ctx.fillStyle=tg;ctx.beginPath();
+  ctx.moveTo(-scale*0.026,scale*0.028);ctx.lineTo(-scale*0.015,-scale*0.028);
+  ctx.lineTo(scale*0.015,-scale*0.028);ctx.lineTo(scale*0.026,scale*0.028);
+  ctx.closePath();ctx.fill();ctx.strokeStyle='rgba(60,36,0,.6)';ctx.lineWidth=1.5;ctx.stroke();
+  ctx.restore()}
+ ctx.strokeStyle='rgba(255,215,106,.85)';ctx.lineWidth=4;
+ ctx.beginPath();ctx.arc(cx,cy,scale*0.895,0,7);ctx.stroke();
+ ctx.beginPath();ctx.arc(cx,cy,scale*0.995,0,7);ctx.stroke();
+ // 口袋：左右擊飛口 Over（紅）＋下方極限口 Xtreme（金，齒輪加速衝出）
+ [[-1,0,'擊飛口 Over 2分','#ff5a4a'],[1,0,'擊飛口 Over 2分','#ff5a4a'],[0,1,'極限口 Xtreme 3分','#ffd76a']].forEach(p=>{
+  const px=cx+p[0]*scale*1.02,py=cy+p[1]*scale*1.02;
+  ctx.save();ctx.translate(px,py);ctx.rotate(p[0]?Math.PI/2:0);
+  const pg=ctx.createLinearGradient(0,-scale*0.16,0,scale*0.16);
+  pg.addColorStop(0,'#000');pg.addColorStop(1,'#1a2438');
+  ctx.fillStyle=pg;ctx.beginPath();
+  ctx.roundRect(-scale*0.27,-scale*0.14,scale*0.54,scale*0.28,scale*0.1);ctx.fill();
+  ctx.strokeStyle=p[3];ctx.lineWidth=7;ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle=p[3];ctx.font='900 '+Math.round(S*0.028)+'px sans-serif';ctx.textAlign='center';
+  ctx.fillText(p[2],px,py-(p[1]?scale*0.24:scale*0.36));});
  const _sides=beySides();
  const tops=bey.st?bey.st.tops:[
   {cfg:_sides[0].cfg,x:-0.62,y:0,spin:100,angle:0.6,burstDone:false},
   {cfg:_sides[1].cfg,x:0.62,y:0,spin:100,angle:-0.6,burstDone:false}];
- // 碰撞火花（放射火星＋閃光）
+ tops.forEach((tp,i)=>{tp.team=_sides[i].team;tp.label=_sides[i].playerName+(_sides[i].isMe?'（你）':'')});
+ // 名字標籤防重疊：太近時一上一下錯開
+ tops.forEach(tp=>{tp.labelY=cy+tp.y*scale-0.135*scale*2.35});
+ if(Math.abs(tops[0].x-tops[1].x)*scale<190&&Math.abs(tops[0].labelY-tops[1].labelY)<48){
+  const hi=tops[0].y<=tops[1].y?0:1;tops[hi].labelY-=52;tops[1-hi].labelY+=6;}
+ // 碰撞火花
  (bey.fx||[]).forEach(f=>{f.t+=0.055;
   const fx=cx+f.x*scale,fy=cy+f.y*scale,alpha=Math.max(0,1-f.t*2.2);
   const fg=ctx.createRadialGradient(fx,fy,2,fx,fy,44*(0.5+f.power));
