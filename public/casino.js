@@ -372,8 +372,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -1138,6 +1138,7 @@ function stkColor(v){return v>0?'#ff4d4d':v<0?'#37e08a':'#ffe9b8'} // 台股紅�
 function stkFmt(v,d){return v==null?'—':Number(v).toLocaleString('zh-TW',{minimumFractionDigits:d||0,maximumFractionDigits:d==null?2:d})}
 function drawStockRoom(ctx,time){
  const o=STOCK,x=o.x,y=o.y;
+ ctx.save();ctx.beginPath();ctx.rect(x,y-110,o.w,o.h+110);ctx.clip(); // v2.9.27 室內全部裁切在股票室範圍，跑馬燈不溢出地板
  if(inStock(player.x,player.y)||Math.hypot(player.x-(x+o.w),player.y-(y+210))<900)fetchStockData(false);
  // 暖黃燈光地板：舊磁磚＋木紋
  pxR(ctx,x,y,o.w,o.h,'#7a5a34');
@@ -1159,7 +1160,7 @@ function drawStockRoom(ctx,time){
  }else{ctx.fillStyle='#9fd8a0';ctx.font='900 26px sans-serif';ctx.fillText('行情載入中…',x+o.w/2,y-28)}
  // 跑馬燈：成交量前10
  pxR(ctx,x,y+6,o.w,34,'#1a0f08');
- if(stockData.top.length){
+ if(stockData.top.length&&inStock(player.x,player.y)){ // v2.9.27 室內跑馬燈人在室內才畫，門外不露字
   const txt=stockData.top.map((q,i)=>(i+1)+'. '+q.code+' '+q.name+' '+stkFmt(q.price)+' '+(q.change>0?'▲':'▼')+stkFmt(Math.abs(q.changePct),2)+'% 量'+stkFmt(q.volume)+'張').join('　　');
   ctx.fillStyle='#ffb84d';ctx.font='900 22px sans-serif';ctx.textAlign='left';
   const tw=ctx.measureText(txt).width,off=o.w-((time*90)%(tw+o.w));
@@ -1170,6 +1171,7 @@ function drawStockRoom(ctx,time){
  pxR(ctx,x+18,y+60,86,120,'#f3e6c8');ctx.strokeStyle='#8a6a3a';ctx.lineWidth=3;ctx.strokeRect(x+18,y+60,86,120);
  ctx.fillStyle='#5a3a1a';ctx.font='900 17px sans-serif';ctx.textAlign='center';ctx.fillText('行情表',x+61,y+86);
  for(let i=0;i<6;i++)pxR(ctx,x+28,y+98+i*13,66,4,'rgba(90,58,26,.45)');
+ ctx.save();ctx.translate(0,y-4480); // v2.9.27 室內家具舊座標搬回股票室內，不畫到地板
  // 復古長木桌＋老式電腦＋老電話＋煙灰缸(年代感擺飾)
  pxR(ctx,120,4610,480,34,'#6e451a');pxR(ctx,120,4610,480,10,'#a8743a');
  pxR(ctx,140,4644,20,44,'#4a2c10');pxR(ctx,560,4644,20,44,'#4a2c10');
@@ -1191,7 +1193,7 @@ function drawStockRoom(ctx,time){
  [210,450].forEach(cx=>drawChair(ctx,cx,4738));
  // 營業員：櫃檯後接電話＋走動一位
  drawPersonDefault(ctx,634,4570,0.8,'#26324a',time*2,false,-1,false,true,{skin:'#f2c79b',hair:'#22222c',hairStyle:0});
- ctx.fillStyle='#ffe27a';ctx.font='900 19px sans-serif';ctx.textAlign='center';ctx.fillText('營業員',634,4468);
+ ctx.fillStyle='#ffe27a';ctx.font='900 19px sans-serif';ctx.textAlign='center';ctx.fillText('營業員',634,4468);ctx.restore();
  const wx2=x+150+Math.abs(Math.sin(time*0.35))*300;
  drawPersonDefault(ctx,wx2,y+318,0.85,'#7a1f3a',time*7,true,Math.cos(time*0.35)>0?1:-1,false,false,{skin:'#e8b184',hair:'#3a2415',hairStyle:1});
  // v2.9.19 股票行動購 NPC：西裝營業員站門口內側，閃光圈＋跳箭頭＋頭上推銷對話框，一進門就看到
@@ -1237,6 +1239,7 @@ function drawStockRoom(ctx,time){
  pxR(ctx,x+o.w-6,y+150,16,120,'#ffd76a');
  // v2.9.23 拿掉門外直字（原畫在建築外地板上，門面已有招牌）
  if(nearTable&&nearTable.kind==='stock'){ctx.strokeStyle='#ffe27a';ctx.lineWidth=6;ctx.strokeRect(x+16,y-104,o.w-32,240)}
+ ctx.restore();
 }
 function drawStockRoof(ctx,time){ // v2.9.24 股票室門面：2.5D Q版像素（奶油牆/深綠柱/橘霓虹/70年代證券行）
  const o=STOCK,inside=inStock(player.x,player.y);
@@ -1256,7 +1259,7 @@ function drawStockRoof(ctx,time){ // v2.9.24 股票室門面：2.5D Q版像素�
  ctx.strokeRect(x+34,y-42,w-68,40);
  const ix=stockData.index;
  ctx.font='900 25px monospace';ctx.textAlign='center';
- ctx.save();ctx.beginPath();ctx.rect(x+34,y-42,w-68,40);ctx.clip(); // v2.9.23/24 門面行情條裁切在條內
+ ctx.save();ctx.beginPath();ctx.rect(x+38,y-40,w-76,36);ctx.clip(); // v2.9.27 門面行情條裁切在條內框內
  if(ix&&ix.price!=null){ctx.fillStyle=stkColor(ix.change);
   ctx.fillText('加權 '+stkFmt(ix.price,2)+' '+(ix.change>0?'▲':'▼')+stkFmt(Math.abs(ix.changePct),2)+'%',x+w/2,y-14)}
  else{ctx.fillStyle='#ffb84d';ctx.fillText('加權指數・成交量前10・查股價',x+w/2,y-14)}
@@ -3626,7 +3629,7 @@ function sitDown(t){
  if(t.id==='stock-npc'){openStockNpc();return}
  if(t.kind==='stock'){openStockPanel();return}
  if(t.kind==='portal'){
-  if(t.url){const u=/^https?:$/.test(location.protocol)?t.url:'https://jj-casino.onrender.com/'+t.url;try{window.open(u,'_blank')}catch(e){location.href=u}
+  if(t.url){const u=t.url;location.href=u; // v2.9.27 遊戲包進APK本機+雲端同路徑，同一畫面直接進（window.open在WebView會黑屏/not found），左上回賭城
    toast('<div class="settleLabel">🌀 傳送門</div><div class="settleFormula">去玩'+t.name+'了，回賭城錢包不變</div>',3600)}
   else toast('<div class="settleLabel">🔫 JJ雙人突擊</div><div class="settleFormula">即將開放，先把門做好，敬請期待</div>',3600);
   return}
