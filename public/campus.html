@@ -22,6 +22,7 @@ body:not([data-mode=orbit]) #marks{display:none}
 #pad button{border-radius:50%;height:40px;touch-action:none}
 #pad button:first-child{grid-column:2}#pad button:nth-child(2){grid-column:1}
 #pad button:active{background:#96334a;color:white}
+#pad{display:block;width:132px;height:132px;left:18px;bottom:118px}#pad[hidden]{display:none}#joyBase{position:relative;width:132px;height:132px;border-radius:50%;background:#ffffff55;border:2px solid #ffffffcc;box-shadow:0 4px 22px #11292233;touch-action:none}#joyKnob{position:absolute;left:50%;top:50%;width:56px;height:56px;border-radius:50%;background:#853246;color:#fff;transform:translate(-50%,-50%);box-shadow:0 4px 14px #0005;touch-action:none}#joyKnob:after{content:'搖桿';position:absolute;inset:0;display:grid;place-items:center;font-size:13px;font-weight:bold}@media(max-width:780px){#pad{bottom:150px;left:14px;width:124px;height:124px}#joyBase{width:124px;height:124px}}
 #near,#reverse{margin-top:7px;margin-right:3px;background:#e3eee9;box-shadow:none;padding:8px}
 #corner{background:#ffffffe6;border-radius:13px;padding-left:12px}body[data-phase="2"] #comp{color:#96334a}
 @media(max-width:790px){
@@ -81,7 +82,7 @@ footer{bottom:calc(7px + env(safe-area-inset-bottom))}
 <div id=corner><span id=comp><b>N</b><br>▲</span><select id=pick aria-label="選擇校園建築"><option value="">全校鳥瞰</option></select></div>
 <div id=sheet hidden></div><aside id=info hidden><button id=back>✕</button><div id=describe></div></aside>
 <section id=pano hidden><div><b id=pTitle></b><button id=exitP>關閉 ×</button></div></section><div id=journey hidden><b id=status></b><div id=flightControls><button id=prev>上站</button> <button id=hold>暫停</button> <button id=next>下站</button></div><button id=quit>回全校</button></div>
-<div id=pad hidden><button data-k=w aria-label=前進>▲</button><button data-k=a aria-label=向左>◀</button><button data-k=s aria-label=後退>▼</button><button data-k=d aria-label=向右>▶</button></div>
+<div id=pad hidden aria-label=步行搖桿><div id=joyBase><div id=joyKnob></div></div></div>
 <nav><button id=fly>飛行導覽</button><button id=walk>步行</button><button id=spin>自動旋轉</button><button id=labels class=on>名稱</button><button id=levels aria-pressed="false" title="在地圖標示地上層數">樓層</button><button id=sky>俯視</button><button id=light>夕照</button><button id=minus>－</button><button id=plus>＋</button><button id=reset>復位</button></nav>
 <footer>外觀與高度部分推估 ・ <a target=_blank href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> ・ <a target=_blank href="https://web.admission.fcu.edu.tw/114/college/spc/fcumap.pdf">校方平面圖</a> ・ <a target=_blank href="https://www.google.com/maps/@24.1798,120.6487,17z/data=!3m1!1e3">衛星圖</a></footer><div id=loading>載入校園地圖…</div>
 <script>console.warn('Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation'),
@@ -1724,7 +1725,7 @@ function drawSheet(){
  byId('comp').style.transform='rotate('+(-a)+'rad)'
 }
 
-let mode='orbit',keys=new Set(),foot=new V(),yaw=0,tilt=0,elapsed=0,segment=-1,hold=false
+let mode='orbit',joyX=0,joyY=0,keys=new Set(),foot=new V(),yaw=0,tilt=0,elapsed=0,segment=-1,hold=false
 const steps=[
  ['西門',-25,76,23,28,72,6],['榕榕大道',46,72,29,149,70,5],['圖書館',164,106,38,241,93,11],['人言大樓',222,43,19,223,-16,20],['工學館',217,39,43,141,16,7],['大草坪',175,-14,56,119,-102,5],['學思樓',107,-188,39,33,-231,15],['體育館',258,-145,56,230,-233,12],['綜合運動場',378,-113,91,276,-156,3],['共善樓',511,-95,49,446,16,5],['春雨塘',382,96,45,320,73,3],['丘逢甲紀念館',163,75,29,179,131,10]]
 const spots={
@@ -1770,8 +1771,8 @@ function startTour(i=0){
 }
 function travel(dt){
  if(mode==='walk'){
- let f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'))
- let r=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'))
+ let f=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'))-joyY
+ let r=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'))+joyX
  let speed=(keys.has('shift')?10:4.8)*dt/Math.max(1,Math.hypot(f,r))
  let dx=(f*sn(yaw)+r*cs(yaw))*speed,dz=(-f*cs(yaw)+r*sn(yaw))*speed
  if(dx||dz){
@@ -1816,10 +1817,13 @@ window.addEventListener('keydown',t=>{
 })
 window.addEventListener('keyup',t=>keys.delete(t.key.toLowerCase()))
 window.addEventListener('blur',()=>keys.clear())
-for(let b of document.querySelectorAll('[data-k]')){
- b.onpointerdown=t=>{b.setPointerCapture(t.pointerId);keys.add(b.dataset.k)}
- b.onlostpointercapture=b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.k)
-}
+{let base=byId('joyBase'),knob=byId('joyKnob'),active=null;
+function joyMove(t){let r=base.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2,dx=t.clientX-cx,dy=t.clientY-cy,max=r.width/2-28,d=Math.hypot(dx,dy);if(d>max){dx*=max/d;dy*=max/d}joyX=dx/max;joyY=dy/max;if(Math.hypot(joyX,joyY)<.12){joyX=joyY=0}knob.style.transform=`translate(calc(-50% + ${dx}px),calc(-50% + ${dy}px))`}
+function joyEnd(){active=null;joyX=joyY=0;knob.style.transform='translate(-50%,-50%)'}
+base.onpointerdown=t=>{active=t.pointerId;base.setPointerCapture(t.pointerId);joyMove(t);t.preventDefault()};
+base.onpointermove=t=>{if(t.pointerId===active)joyMove(t)};
+base.onpointerup=base.onpointercancel=base.onlostpointercapture=joyEnd;
+window.addEventListener('blur',joyEnd)}
 
 function full(){changeMode('orbit');a=-.36;e=.86;dist=fit();target.set(255,4,-24);selected=pick.value='';info.hidden=true}
 function resize(){W=innerWidth;H=innerHeight;
