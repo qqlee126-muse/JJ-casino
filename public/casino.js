@@ -372,8 +372,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'https://leejjtw.itch.io/stickman-brawl'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'https://leejjtw.itch.io/sengoku-legend'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -2887,7 +2887,7 @@ function renderPrompt(){
   h+='<div class="promptNote">主管會告訴你哪一台機台賠最多錢、建議怎麼調整倍率</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">🧑‍💼 跟主管講話</button>';
  }else if(t.kind==='portal'){
-  h+='<div class="promptNote">'+(t.url?'走進傳送門去玩'+t.name+'（新分頁開啟）<br>回賭城錢包不變，贏錢帶回之後再接':'突擊還沒有公開網頁版，先把門做好<br>即將開放，敬請期待')+'</div>'
+  h+='<div class="promptNote">'+(t.url?'走進傳送門直接玩'+t.name+'，遊戲裡有回賭城按鈕<br>回賭城錢包不變，贏錢帶回之後再接':'突擊還沒有公開網頁版，先把門做好<br>即將開放，敬請期待')+'</div>'
    +'<button class="btn primary sitBtn" id="sitBtn">'+(t.url?'🌀 進傳送門玩'+t.name:'🔫 即將開放')+'</button>';
  }else if(t.kind==='wardrobe'){
   h+='<div class="promptNote">目前角色：'+curSkin().name+'・新角色＋怪物都可換</div>'
@@ -3626,7 +3626,7 @@ function sitDown(t){
  if(t.id==='stock-npc'){openStockNpc();return}
  if(t.kind==='stock'){openStockPanel();return}
  if(t.kind==='portal'){
-  if(t.url){try{window.open(t.url,'_blank')}catch(e){location.href=t.url}
+  if(t.url){const u=/^https?:$/.test(location.protocol)?t.url:'https://jj-casino.onrender.com/'+t.url;try{window.open(u,'_blank')}catch(e){location.href=u}
    toast('<div class="settleLabel">🌀 傳送門</div><div class="settleFormula">去玩'+t.name+'了，回賭城錢包不變</div>',3600)}
   else toast('<div class="settleLabel">🔫 JJ雙人突擊</div><div class="settleFormula">即將開放，先把門做好，敬請期待</div>',3600);
   return}

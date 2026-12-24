@@ -619,6 +619,7 @@ const server = http.createServer(async (req, res) => {
   if (p.startsWith('/api/')) return sendJson(res, { ok: false, cloud: true, error: 'cloud-no-room' });
   // ---- 靜態遊戲檔 ----
   let file = p === '/' ? '/index.html' : decodeURIComponent(p);
+  if (file.endsWith('/')) file += 'index.html'; // v2.9.26 傳送門遊戲子路徑
   const full = path.normalize(path.join(PUB, file));
   if (!full.startsWith(PUB)) { res.writeHead(403); return res.end(); }
   fs.readFile(full, (err, data) => {
