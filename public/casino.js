@@ -4,14 +4,26 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const fmt=n=>'$'+Math.round(n).toLocaleString('en-US');
-/* v2.8.5 主管調整倍率：拉霸/小瑪莉賠付係數，存本機、真人與AI帳本都套用 */
-let payoutRates={slot:1,mari:1};
-try{const pr=JSON.parse(localStorage.getItem('casinoPayoutV1')||'null');
- if(pr){if(pr.slot>=0.5&&pr.slot<=1.5)payoutRates.slot=pr.slot;
-        if(pr.mari>=0.5&&pr.mari<=1.5)payoutRates.mari=pr.mari;}}catch(e){}
+/* v2.9.33 所有機台倍率：J爸在辦公室調，0%–200%，贏錢照倍率、輸照舊；
+   拉霸/小瑪莉照舊乘進賠率表，其他桌結算贏錢乘倍率。存本機＋雲端同步，真人與AI同套 */
+const RATE_DEFS=[['slot','🎰 拉霸機','拉霸機'],['mari','🍎 小瑪莉','小瑪莉'],
+ ['mahjong','🀄 麻將','麻將'],['texas','♠️ 德州撲克','德州撲克'],
+ ['big2','🂡 大老二','大老二'],['red','🔴 撿紅點','撿紅點'],
+ ['uno','🌈 UNO','UNO'],['seven','7️⃣ 排七','排七'],
+ ['arena','⚔️ 練功房','練功房'],['cup','🏆 挑戰盃','挑戰盃'],
+ ['ghost','👻 抽鬼牌','抽鬼牌'],['solitaire','🃏 接龍','接龍']];
+const clampRate=v=>Math.max(0,Math.min(2,Math.round((v==null||isNaN(Number(v))?1:Number(v))*100)/100));
+function defaultRates(){const o={};RATE_DEFS.forEach(d=>o[d[0]]=1);return o}
+function normRates(src){const o=defaultRates();
+ if(src)RATE_DEFS.forEach(d=>{if(src[d[0]]>=0&&src[d[0]]<=2)o[d[0]]=clampRate(src[d[0]])});
+ return o}
+let payoutRates=defaultRates();
+try{payoutRates=normRates(JSON.parse(localStorage.getItem('casinoPayoutV1')||'null'))}catch(e){}
 function savePayoutRates(){try{localStorage.setItem('casinoPayoutV1',JSON.stringify(payoutRates))}catch(e){}}
-function payoutPct(k){return Math.round(payoutRates[k]*100)+'%'}
+function payoutPct(k){return Math.round((payoutRates[k]||1)*100)+'%'}
+function rateForGame(game){const d=RATE_DEFS.find(x=>x[2]===game);return d?(payoutRates[d[0]]||1):1}
 window.__payoutRates=()=>Object.assign({},payoutRates);
+window.__payoutRateFor=rateForGame;
 
 /* ---------- 錢包（每人進賭城 50000，依名字存檔：離開存下來、再進來恢復） ---------- */
 function normName(n){return String(n||'').trim().toLowerCase()||'玩家1'}
@@ -221,8 +233,12 @@ function applyDelta(amt,formula,label){
 function settleOnce(key,amt,formula,label){
  if(settledKeys.has(key))return 0;
  settledKeys.add(key);
+ const game=gameFromLabel(label),rate=rateForGame(game);
+ if(amt>0&&rate!==1){const scaled=Math.round(amt*rate);
+  formula=(formula?formula+'・':'')+'主管倍率 '+Math.round(rate*100)+'%：'+fmt(amt)+' → '+fmt(scaled);
+  amt=scaled}
  const applied=applyDelta(amt,formula,label);
- recordStat(gameFromLabel(label),applied);
+ recordStat(game,applied);
  return applied;
 }
 /* v2.5.8 排行榜明細：真人逐局記錄（本週起，過去沒記錄的不假裝） */
@@ -1651,18 +1667,24 @@ function machinePayoutReport(){
   .sort((a,b)=>b.net-a.net);
 }
 function managerPlan(rows){
- const top=rows[0],cur={slot:payoutRates.slot,mari:payoutRates.mari};
+ const top=rows[0],cur=Object.assign({},payoutRates);
  const clamp=v=>Math.max(0.5,Math.min(1.5,Math.round(v*100)/100));
+ /* v2.9.33 主管建議下限80%：太低沒人玩；已低於80%就建議恢復預設100% */
+ const floor80=v=>Math.max(0.8,clamp(v));
+ if(cur.slot<0.8||cur.mari<0.8){
+  return{plan:defaultRates(),desc:'現在倍率太低了（拉霸 '+payoutPct('slot')+'、小瑪莉 '+payoutPct('mari')+'），客人會不想玩，建議恢復預設 100%'};
+ }
  if(top&&top.net>0&&(top.name==='拉霸機'||top.name==='小瑪莉')){
   const k=top.name==='拉霸機'?'slot':'mari',plan=Object.assign({},cur);
-  plan[k]=clamp(cur[k]*0.8);
-  return{plan,desc:'把'+top.name+'賠付從 '+payoutPct(k)+' 降到 '+Math.round(plan[k]*100)+'%（其他機台不動）'};
+  plan[k]=floor80(cur[k]*0.8);
+  if(plan[k]>=cur[k])return{plan:defaultRates(),desc:top.name+'賠付已經在 '+payoutPct(k)+'，再降太低沒人玩，建議恢復預設 100% 或維持不動'};
+  return{plan,desc:'把'+top.name+'賠付從 '+payoutPct(k)+' 降到 '+Math.round(plan[k]*100)+'%（其他機台不動，不低於 80%）'};
  }
  if(top&&top.net>0){
-  const plan={slot:clamp(cur.slot*0.9),mari:clamp(cur.mari*0.9)};
-  return{plan,desc:'賠最多的是'+top.name+'（牌桌類不調倍率），先把拉霸／小瑪莉各降一成：拉霸 '+Math.round(plan.slot*100)+'%、小瑪莉 '+Math.round(plan.mari*100)+'%'};
+  const plan=Object.assign({},cur,{slot:floor80(cur.slot*0.9),mari:floor80(cur.mari*0.9)});
+  return{plan,desc:'賠最多的是'+top.name+'（牌桌類不調倍率），先把拉霸／小瑪莉各降一成（不低於 80%）：拉霸 '+Math.round(plan.slot*100)+'%、小瑪莉 '+Math.round(plan.mari*100)+'%'};
  }
- const plan={slot:clamp(cur.slot*1.1),mari:clamp(cur.mari*1.1)};
+ const plan=Object.assign({},cur,{slot:clamp(cur.slot*1.1),mari:clamp(cur.mari*1.1)});
  return{plan,desc:'目前機台都在幫賭城賺錢，建議小幅調高吸引客人：拉霸 '+Math.round(plan.slot*100)+'%、小瑪莉 '+Math.round(plan.mari*100)+'%'};
 }
 /* v2.8.6 主管打字對話：主管是遊戲裡的 Muse；回覆是遊戲內建邏輯（即時查帳），不是連線到真的 Muse */
@@ -1672,13 +1694,13 @@ let mgrPendingPlan=null,mgrAskAdjust=false,mgrTypeTimer=null;
 function mgrSay(html){mgrChatHistory.push({who:'mgr',html});if(mgrChatHistory.length>40)mgrChatHistory=mgrChatHistory.slice(-40)}
 function mgrChatReply(raw){
  const q=String(raw||'').trim(),rows=machinePayoutReport(),top=rows[0],mp=managerPlan(rows);
- const clamp=v=>Math.max(0.5,Math.min(1.5,Math.round(v*100)/100));
+ const clamp=v=>Math.max(0,Math.min(2,Math.round(v*100)/100));
  const planDesc=p=>'拉霸 '+Math.round(p.slot*100)+'%、小瑪莉 '+Math.round(p.mari*100)+'%';
  // 調整/授權：組出計畫，密碼流程照舊（密碼不打在聊天裡）
  if(/調整|授權|調高|調低|調到|恢復預設|改倍率|設定倍率/.test(q)){
   let plan=null,desc='';
   const pct=q.match(/(\d{2,3})\s*%/);
-  if(/恢復預設|預設/.test(q)){plan={slot:1,mari:1};desc='恢復預設 100%'}
+  if(/恢復預設|預設/.test(q)){plan=defaultRates();desc='全部機台恢復預設 100%'}
   else if(pct){
    const v=clamp(parseInt(pct[1],10)/100);plan=Object.assign({},payoutRates);
    if(/拉霸|拉bar/i.test(q)&&!/小瑪莉|瑪莉/.test(q))plan.slot=v;
@@ -1686,12 +1708,12 @@ function mgrChatReply(raw){
    else{plan.slot=v;plan.mari=v}
    desc='照你說的調成 '+planDesc(plan);
   }else if(/調高|提高|加/.test(q)){
-   plan={slot:clamp(payoutRates.slot*1.1),mari:clamp(payoutRates.mari*1.1)};
+   plan=Object.assign({},payoutRates,{slot:clamp(payoutRates.slot*1.1),mari:clamp(payoutRates.mari*1.1)});
    if(/拉霸|拉bar/i.test(q)&&!/小瑪莉|瑪莉/.test(q))plan.mari=payoutRates.mari;
    if(/小瑪莉|瑪莉/.test(q)&&!/拉霸|拉bar/i.test(q))plan.slot=payoutRates.slot;
    desc='調高一成：'+planDesc(plan);
   }else if(/調低|降低|減/.test(q)){
-   plan={slot:clamp(payoutRates.slot*0.9),mari:clamp(payoutRates.mari*0.9)};
+   plan=Object.assign({},payoutRates,{slot:clamp(payoutRates.slot*0.9),mari:clamp(payoutRates.mari*0.9)});
    if(/拉霸|拉bar/i.test(q)&&!/小瑪莉|瑪莉/.test(q))plan.mari=payoutRates.mari;
    if(/小瑪莉|瑪莉/.test(q)&&!/拉霸|拉bar/i.test(q))plan.slot=payoutRates.slot;
    desc='調低一成：'+planDesc(plan);
@@ -1781,7 +1803,8 @@ function mgrChatReply(raw){
 }
 function showMgrPw(plan){
  const area=$('mgrPwArea');if(!area)return;
- area.innerHTML='<div class="mgrRows"><div><span>🔐 請輸入調整密碼（主管調整：拉霸 '+Math.round(plan.slot*100)+'%・小瑪莉 '+Math.round(plan.mari*100)+'%）</span></div></div>'
+ plan=normRates(plan);const changed=RATE_DEFS.filter(d=>plan[d[0]]!==payoutRates[d[0]]);
+ area.innerHTML='<div class="mgrRows"><div><span>🔐 請輸入調整密碼（主管調整：'+(changed.length?changed.map(d=>d[1]+' '+Math.round(plan[d[0]]*100)+'%').join('・'):'全部恢復預設 100%')+'）</span></div></div>'
   +'<div class="betRow"><input type="password" inputmode="numeric" id="mgrPw" maxlength="8" placeholder="密碼" '
   +'style="flex:1;min-height:56px;font-size:24px;text-align:center;border-radius:14px">'
   +'<button class="btn primary betBtn" id="mgrPwOk">確認調整</button>'
@@ -1790,16 +1813,16 @@ function showMgrPw(plan){
  const pw=$('mgrPw');if(pw)pw.focus();
  const tryApply=p=>{
   if(!pw||pw.value!=='1213'){$('mgrPwMsg').textContent='❌ 密碼錯誤，沒有調整。';sfx('click');return}
-   payoutRates={slot:p.slot,mari:p.mari};savePayoutRates();_aiSimCache=null;
-   try{const _b=cloudBase();if(_b)fetch(_b+'/api/payout-rates',{method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({name:curName,
-     authToken:authToken||undefined,slot:p.slot,mari:p.mari})}).catch(()=>{})}catch(e){}
+   payoutRates=normRates(p);savePayoutRates();_aiSimCache=null;
+   try{const _b=cloudBase()||'https://jj-casino.onrender.com';fetch(_b+'/api/payout-rates',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({name:curName,
+     authToken:authToken||undefined},payoutRates))}).catch(()=>{})}catch(e){}
    mgrAskAdjust=false;mgrPendingPlan=null;
-  mgrSay('調整好了，老闆！現在拉霸賠付 <b>'+payoutPct('slot')+'</b>、小瑪莉賠付 <b>'+payoutPct('mari')+'</b>，馬上生效，客人跟 AI 都照新倍率算。');
+  mgrSay('調整好了，老闆！全部機台倍率馬上生效並同步雲端，客人跟 AI 都照新倍率算。');
   openManager();
  };
  $('mgrPwOk').onclick=()=>tryApply(plan);
- $('mgrReset').onclick=()=>tryApply({slot:1,mari:1});
+ $('mgrReset').onclick=()=>tryApply(defaultRates());
  if(pw)pw.onkeydown=e=>{if(e.key==='Enter')tryApply(plan)};
  const card=area.closest('.officeCard');if(card)card.scrollTop=card.scrollHeight;
 }
@@ -1897,6 +1920,39 @@ function bindAdminCoinBox(){
   openManager()};
  fetchAdminLog();
 }
+/* v2.9.33 倍率調整面板：只有 J爸，每台 0%–200% 滑桿＋數字，授權+密碼後生效 */
+let rateDraft=null;
+function ratePanelHtml(){
+ if(normName(curName)!=='j爸')
+  return '<div class="bcBox"><div class="bcTitle">🎚️ 所有機台倍率</div>'
+   +'<div class="mgrNote">'+RATE_DEFS.map(d=>d[1]+' '+payoutPct(d[0])).join('・')+'</div>'
+   +'<div class="mgrNote">只有 J爸 能調整倍率。</div></div>';
+ if(!rateDraft)rateDraft=Object.assign({},payoutRates);
+ const rows=RATE_DEFS.map(d=>{const pct=Math.round((rateDraft[d[0]]||1)*100);
+  return '<div class="mgrChatRow" style="align-items:center;gap:8px">'
+   +'<span style="flex:0 0 118px;font-weight:900">'+d[1]+'</span>'
+   +'<input type="range" min="0" max="200" step="5" value="'+pct+'" data-rate="'+d[0]+'" style="flex:1;min-width:0;min-height:44px">'
+   +'<input type="number" min="0" max="200" step="5" value="'+pct+'" data-ratenum="'+d[0]+'" style="flex:0 0 76px;min-height:48px;font-size:18px;text-align:center;border-radius:12px">'
+   +'<span style="flex:0 0 18px;font-weight:900">%</span></div>'}).join('');
+ return '<div class="bcBox"><div class="bcTitle">👑 所有機台倍率調整（0%–200%，贏錢照倍率）</div>'
+  +rows
+  +'<div class="betRow"><button class="btn primary betBtn" id="rateApply">✅ 授權調整（輸密碼）</button>'
+  +'<button class="btn betBtn" id="rateResetAll">恢復預設 100%</button></div>'
+  +'<div class="mgrNote">調好按授權調整，輸密碼後全部機台馬上生效並同步雲端，AI 帳本同套。</div></div>';
+}
+function bindRatePanel(){
+ const panel=$('ratePanel');if(!panel)return;
+ const sync=(k,pct)=>{pct=Math.max(0,Math.min(200,Math.round(isNaN(Number(pct))?100:Number(pct))));
+  rateDraft=rateDraft||Object.assign({},payoutRates);rateDraft[k]=pct/100;
+  panel.querySelectorAll('[data-rate="'+k+'"],[data-ratenum="'+k+'"]').forEach(el=>el.value=pct)};
+ panel.querySelectorAll('[data-rate]').forEach(el=>el.oninput=()=>sync(el.dataset.rate,el.value));
+ panel.querySelectorAll('[data-ratenum]').forEach(el=>el.onchange=()=>sync(el.dataset.ratenum,el.value));
+ const ap=$('rateApply');if(ap)ap.onclick=()=>{const plan=normRates(rateDraft);
+  mgrPendingPlan=plan;mgrAskAdjust=false;
+  mgrSay('好，老闆。照面板倍率調整全部機台，請輸入密碼確認，我就直接調整並同步雲端。');
+  openManager();showMgrPw(plan)};
+ const rs=$('rateResetAll');if(rs)rs.onclick=()=>{rateDraft=defaultRates();openManager()};
+}
 function openManager(doneMsg){
  let el=$('officePanel');
  if(!el){el=document.createElement('div');el.id='officePanel';document.body.appendChild(el)}
@@ -1916,9 +1972,10 @@ function openManager(doneMsg){
   ||'<div><span>尚無紀錄</span><span>—</span></div>';
  const lastMgr=[...mgrChatHistory].reverse().find(m=>m.who==='mgr');
  const ffPlain=(lastMgr?lastMgr.html:'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'');
+ /* v2.9.33 恢復預設100%隨時可按（授權+密碼流程照舊） */
  const ffOpts=mgrAskAdjust
-  ?[['yes','好，授權你調整'],['no','先不用'],['cctv','看監視器'],['bye','謝謝主管（離開）']]
-  :[...(normName(curName)==='j爸'?[['q:改金幣','👑 改金幣']]:[]),['q:最賺錢是哪台','最賺錢是哪台'],['q:今天賺多少','今天賺多少'],['q:這個月營收多少','這個月營收'],['q:哪台賠最多','哪台賠最多'],['q:排行榜','排行榜'],['q:目前倍率','目前倍率'],['q:授權你調整','授權你調整'],['cctv','看監視器'],['bye','謝謝主管（離開）']];
+  ?[['yes','好，授權你調整'],['reset100','恢復預設 100%'],['no','先不用'],['cctv','看監視器'],['bye','謝謝主管（離開）']]
+  :[...(normName(curName)==='j爸'?[['q:改金幣','👑 改金幣']]:[]),['q:最賺錢是哪台','最賺錢是哪台'],['q:今天賺多少','今天賺多少'],['q:這個月營收多少','這個月營收'],['q:哪台賠最多','哪台賠最多'],['q:排行榜','排行榜'],['q:目前倍率','目前倍率'],['q:授權你調整','授權你調整'],['reset100','恢復預設 100%'],['cctv','看監視器'],['bye','謝謝主管（離開）']];
  const ffOptsHtml=ffOpts.map(o=>'<button data-opt="'+o[0]+'">'+o[1]+'</button>').join('');
  el.innerHTML='<div class="officeCard"><h2>🧑‍💼 主管辦公室</h2>'
   +'<div class="ffWin" id="ffWin"><div class="ffName">主管 Muse</div>'
@@ -1932,6 +1989,7 @@ function openManager(doneMsg){
      +'<div id="bcMsg" class="bcMsg"></div></div>'
     :'<div class="mgrNote">📢 賭場廣播只有 J爸 能發。</div>')
   +adminCoinBoxHtml()
+  +'<div id="ratePanel">'+ratePanelHtml()+'</div>'
   +'<div class="bcBox"><div class="bcTitle">🎉 自動廣播（贏超過門檻就廣播，真人＋AI）</div>'
   +(normName(curName)==='j爸'
     ?'<div class="mgrChatRow"><button class="btn betBtn" id="autoBcToggle">'+(autoBcSettings.on?'✅ 自動廣播：開':'⬜ 自動廣播：關')+'</button></div>'
@@ -1946,7 +2004,7 @@ function openManager(doneMsg){
   +'<div class="mgrChatRow"><input type="text" id="mgrChatInput" maxlength="60" placeholder="打字跟主管說…" enterkeyhint="send">'
   +'<button class="btn primary betBtn" id="mgrChatSend">送出</button></div>'
   +'<div class="mgrNote">主管回覆是遊戲內建邏輯，即時查賭城的帳，不是連線到真的 Muse。</div>'
-  +'<div class="mgrRows"><b>🎰 目前倍率：拉霸 '+payoutPct('slot')+'・小瑪莉 '+payoutPct('mari')+'</b>'
+  +'<div class="mgrRows"><b>🎚️ 目前倍率</b><div><span>'+RATE_DEFS.map(d=>d[1]+' '+payoutPct(d[0])).join('・')+'</span></div>'
   +'<div><span>主管建議</span><span>'+mp.desc+'</span></div></div>'
   +'<div class="mgrRows"><b>📊 各機台賠付（玩家贏＝賭城賠）</b>'+rowsHtml+'</div>'
   +'<div id="mgrPwArea"></div>'
@@ -1991,12 +2049,14 @@ function openManager(doneMsg){
  el.querySelectorAll('.autoBcTh').forEach(b=>b.onclick=async()=>{
   const r=await saveAutoBcSettings(autoBcSettings.on,parseInt(b.dataset.th,10));
   const m=$('autoBcMsg');if(m)m.textContent=r.ok?('✅ 門檻改為贏超過 '+fmt(autoBcSettings.threshold)+'，馬上生效'):('❌ '+r.error);openManager()});
- bindAdminCoinBox();
+ bindAdminCoinBox();bindRatePanel();
  $('mgrChatInput').onkeydown=e=>{if(e.key==='Enter')sendChat(e.target.value)};
  el.querySelectorAll('#ffOpts button').forEach(b=>b.onclick=ev=>{
   ev.stopPropagation();sfx('click');const v=b.dataset.opt;
   if(v==='yes'){const plan=mgrPendingPlan||mp.plan;mgrAskAdjust=false;
    mgrSay('好，老闆。請輸入密碼確認，我就直接調整，避免賭場賠到倒閉。');openManager();showMgrPw(plan)}
+  else if(v==='reset100'){const plan=defaultRates();mgrPendingPlan=plan;mgrAskAdjust=false;
+   mgrSay('好，老闆。全部機台恢復預設 <b>100%</b>，請輸入密碼確認，我就直接調整並同步雲端。');openManager();showMgrPw(plan)}
   else if(v==='no'){mgrAskAdjust=false;mgrPendingPlan=null;
    mgrSay('好，先不調整。倍率維持拉霸 '+payoutPct('slot')+'、小瑪莉 '+payoutPct('mari')+'，我繼續幫你盯著帳。');openManager()}
   else if(v==='cctv')openOfficeCctv();
@@ -3185,6 +3245,7 @@ function aiSimAt(ts,wantEvents){ // 算出 ts 當下150位AI金額＋最近動�
      if(wantEvents&&ts-(b*LB_BUCKET+off)*1000<3*3600*1000)events.push({t:(b*LB_BUCKET+off)*1000,name:acc.name,txt:'💝 '+acc.name+' 沒錢了，賭城免費補滿',delta});
      continue;}
     let delta=aiFairDelta(r,g,Math.min(stake,bal)); // 真實賠率/結算，不作弊
+    if(delta>0&&g[1]!=='拉霸機'&&g[1]!=='小瑪莉')delta=Math.round(delta*rateForGame(g[1])); // v2.9.33 主管倍率，AI同套
     if(delta<0&&-delta>bal)delta=-bal; // 錢包不會變負數，跟真人一樣
     bal+=delta;
     const gt=(b*LB_BUCKET+off)*1000,gg=games[g[1]]||(games[g[1]]={n:0,w:0,l:0,d:0,net:0});
@@ -3250,8 +3311,8 @@ async function cloudSyncNow(force){
   if(!r||!r.ok||!Array.isArray(r.players))throw new Error('bad');
   cloudProfilesCache=r.players;cloudOnline=true;
   if(r.serverTime)cloudTimeOffset=r.serverTime-Date.now(); // v2.9.30 AI同一桶
-  if(r.payoutRates&&(r.payoutRates.slot!==payoutRates.slot||r.payoutRates.mari!==payoutRates.mari)){
-   payoutRates={slot:r.payoutRates.slot,mari:r.payoutRates.mari};savePayoutRates();
+  if(r.payoutRates&&RATE_DEFS.some(d=>r.payoutRates[d[0]]!=null&&normRates(r.payoutRates)[d[0]]!==payoutRates[d[0]])){
+   payoutRates=normRates(r.payoutRates);rateDraft=null;savePayoutRates();
    _aiSimCache=null;if(typeof drawBoardSign==='function')drawBoardSign._cache=null} // 主管倍率雲端為準
   if(Array.isArray(r.aiVsEvents))cloudAiVsEvents=r.aiVsEvents;
   repairKnownRealsToCloud(base,r.players); // v2.9.30 本機有別人真紀錄、雲端缺/佔位就補傳修復
@@ -4689,9 +4750,9 @@ function damageMonster(m,dmg,ang,kb,color){
  arenaBeep(dmg>=40?180:300,.07);
  if(m.hp<=0&&!m.dead){
   m.dead=true;m.anim=newAnim('die',.55);m.deathT=0;
-  AR.kills++;AR.earned+=ARENA_PAY;
-  wallet.balance+=ARENA_PAY;saveWallet();updateWalletHUD();
-  AR.floats.push({x:m.x,y:m.y-140,txt:'+$'+ARENA_PAY,color:'#37e08a',t:0,big:true});
+  AR.kills++;const _pay=Math.round(ARENA_PAY*(payoutRates.arena||1));AR.earned+=_pay;
+  wallet.balance+=_pay;saveWallet();updateWalletHUD();
+  AR.floats.push({x:m.x,y:m.y-140,txt:'+$'+_pay,color:'#37e08a',t:0,big:true});
   burst(m.x,m.y-52,'#ffd76a',22);sfx('coin');
   if(AR.kills>=ARENA_CAP){setTimeout(()=>arenaComplete(),650)}
   else if(AR.kills%8===0){AR.wave++;arenaBanner('🌊 第 '+AR.wave+' 波！怪物變強了<br><small>擊殺 '+AR.kills+'/'+ARENA_CAP+'</small>',1900);arenaBeep(880,.16)}

@@ -446,8 +446,10 @@ const server = http.createServer(async (req, res) => {
     const rec = db.players[norm(name)];
     if (norm(name) !== 'j爸' || !rec || !rec.pwHash || !tokenOk(name, body.authToken))
       return sendJson(res, { ok:false, error:'forbidden' }, 403);
-    const clamp=v=>Math.max(0.5,Math.min(1.5,Number(v)||1));
-    db.payoutRates = { slot:clamp(body.slot), mari:clamp(body.mari), ts:Date.now() };
+    const clamp=v=>Math.max(0,Math.min(2,v==null||isNaN(Number(v))?1:Number(v)));
+    const keys=['slot','mari','mahjong','texas','big2','red','uno','seven','arena','cup','ghost','solitaire'];
+    db.payoutRates = { ts:Date.now() };
+    keys.forEach(k=>db.payoutRates[k]=clamp(body[k])); // v2.9.33 所有機台倍率 0%–200%
     saveDb(); broadcast();
     return sendJson(res, { ok:true, payoutRates:db.payoutRates });
   }
