@@ -1002,7 +1002,7 @@ function beyNextRound(room){ // v2.9.51 3on3：依序1/2/3，平手同編號，3
   if(!draw){room.cycle=(room.cycle||0)+1;
    if(room.cycle>=3){room.cycle=0;room.slot=0;room.reorder=true}
    else{room.slot=room.cycle;room.reorder=false}}
-  room.players.forEach(p=>{p.power=null;p.ack=false});
+  room.players.forEach(p=>{p.power=null;p.ack=false;p.fouls=0;p.lastFoulId=null;p.ready=false;p.shootAt=null;p.countId=null});room.foulMsg='';
   room.deadline=Date.now()+90000;beyBump(room);
 }
 function beyRoomOf(name){const k=norm(name);
@@ -1013,7 +1013,7 @@ function beyView(room,name){
   const myIndex=room.players.findIndex(p=>norm(p.name)===norm(name));
   const rec=db.players[norm(name)];
   return {state:'room',room:{id:room.id,phase:room.phase,round:room.round,slot:room.slot||0,reorder:!!room.reorder,
-    score:room.score.slice(),myIndex,escrow:!!room.escrow,final:!!room.final,
+    score:room.score.slice(),fouls:room.players.map(pl=>pl.fouls||0),foulMsg:room.foulMsg||'',myIndex,escrow:!!room.escrow,final:!!room.final,
     winner:room.phase==='done'?room.winner:-1,
     winnerName:room.phase==='done'&&room.winner>=0?room.players[room.winner].name:'',
     net:room.net!=null?room.net:Math.round(BEY_STAKE*beyRate()),
@@ -1021,24 +1021,27 @@ function beyView(room,name){
     deadline:room.deadline,serverTime:Date.now(),seq:room.seq||0,
     myBalance:rec?Math.round(rec.balance):null,
     players:room.players.map(p=>({name:p.name,skin:p.skin,cfgId:p.cfgId,
-      ratchet:p.ratchet,bit:p.bit,deck:p.deck,submitted:p.power!=null})) ,
+      ratchet:p.ratchet,bit:p.bit,deck:p.deck,submitted:p.power!=null,
+      ready:!!p.ready,shootAt:p.shootAt||null,countId:p.countId||null})) ,
     result:room.result?{round:room.result.round,seed:room.result.seed,slot:room.result.slot||0,
       draw:!!room.result.draw,
       winner:room.result.winner,finish:room.result.finish,points:room.result.points,
       powers:room.result.powers,cfgIds:room.result.cfgIds,builds:room.result.builds,
       score:room.result.score.slice(),final:!!room.final}:null}};
 }
+async function beyEnsureEscrow(room){ // 扣注只一次（發射開打或失誤判分前都要先託管）
+  if(room.escrow)return true;
+  for(const pl of room.players){const rec=db.players[norm(pl.name)];
+    if(!rec||Math.round(rec.balance)<BEY_STAKE){
+      room.phase='aborted';room.doneAt=Date.now();
+      room.abortReason=pl.name+' 錢不夠下注，這場取消，沒扣錢';
+      room.players.forEach(p=>p.power=null);beyBump(room);return false}}
+  room.players.forEach(pl=>{const rec=db.players[norm(pl.name)];
+    rec.balance=Math.round(rec.balance)-BEY_STAKE;beyLockBalance(pl.name)});
+  room.escrow=true;await saveDbNow().catch(()=>{});broadcast();return true;
+}
 async function beyStartRound(room){ // 雙方都提交發射：扣注(只一次)+伺服器模擬判定
-  if(!room.escrow){
-    for(const pl of room.players){const rec=db.players[norm(pl.name)];
-      if(!rec||Math.round(rec.balance)<BEY_STAKE){
-        room.phase='aborted';room.doneAt=Date.now();
-        room.abortReason=pl.name+' 錢不夠下注，這場取消，沒扣錢';
-        room.players.forEach(p=>p.power=null);return}}
-    room.players.forEach(pl=>{const rec=db.players[norm(pl.name)];
-      rec.balance=Math.round(rec.balance)-BEY_STAKE;beyLockBalance(pl.name)});
-    room.escrow=true;await saveDbNow().catch(()=>{});broadcast();
-  }
+  if(!await beyEnsureEscrow(room))return;
   const seed=crypto.randomBytes(4).readUInt32LE(0);
   room.reorder=false;
   const slot=room.slot||0;
@@ -1453,7 +1456,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.51' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.52' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
@@ -1534,7 +1537,7 @@ const server = http.createServer(async (req, res) => {
         beyRooms.delete(room.id); room = null; // 上一場結束，重新排隊
       }
       if (room) { const me = room.players.find(pl=>norm(pl.name)===norm(name));
-        me.lastSeen = Date.now(); if (room.phase==='pick' && me.power==null && (!room.escrow||room.reorder)) { Object.assign(me,build); me.deck=deck; } beyBump(room);
+        me.lastSeen = Date.now(); if (room.phase==='pick' && me.power==null && !me.ready && (!room.escrow||room.reorder)) { Object.assign(me,build); me.deck=deck; } beyBump(room);
         return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
       if (Math.round(rec.balance) < BEY_STAKE)
         return sendJson(res, { ok:false, error:'no-money',
@@ -1569,12 +1572,31 @@ const server = http.createServer(async (req, res) => {
       const room = beyRoomOf(name);
       if (room && room.phase === 'pick') {
         const me = room.players.find(pl=>norm(pl.name)===norm(name));
-        me.lastSeen = Date.now(); if (me.power == null && (!room.escrow||room.reorder)) { Object.assign(me,build); me.deck=deck; beyBump(room); }
+        me.lastSeen = Date.now(); if (me.power == null && !me.ready && (!room.escrow||room.reorder)) { Object.assign(me,build); me.deck=deck; beyBump(room); }
         return sendJson(res, Object.assign({ ok:true }, beyView(room, name))); }
       const q = beyQueue.find(q2=>norm(q2.name)===norm(name));
       if (q) { Object.assign(q,build); q.deck=deck; q.lastSeen = Date.now();
         return sendJson(res, { ok:true, state:'waiting', waiting:beyQueue.length }); }
       return sendJson(res, { ok:true, state:'none' });
+    }
+    if (act === 'ready') { // v2.9.52 雙方先按確定鎖定3顆順序，兩邊都確定才同步倒數
+      const room = beyRoomOf(name);
+      if (!room) return sendJson(res, { ok:false, error:'no-room', msg:'房間已結束，重新排隊' }, 409);
+      const me = room.players.find(pl=>norm(pl.name)===norm(name));
+      me.lastSeen = Date.now();
+      if (room.phase === 'pick' && me.power == null && !me.ready) {
+        if (!room.escrow || room.reorder) { Object.assign(me, build); me.deck = deck; }
+        me.ready = true; room.foulMsg = '';
+        room.deadline = Math.max(room.deadline, Date.now() + 60000);
+        if (room.players.every(pl=>pl.ready)) { // 兩邊都確定：同一Shoot時刻一起倒數
+          const shootAt = Date.now() + 4500;
+          room.players.forEach(pl=>{ if (pl.power == null && !pl.shootAt) {
+            pl.shootAt = shootAt;
+            pl.countId = 'r' + room.round + '-' + shootAt + '-' + norm(pl.name); } });
+        }
+        beyBump(room);
+      }
+      return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
     }
     if (act === 'launch') {
       const room = beyRoomOf(name);
@@ -1582,13 +1604,41 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { ok:false, error:'no-room', msg:'房間已結束，重新排隊' }, 409);
       const me = room.players.find(pl=>norm(pl.name)===norm(name));
       me.lastSeen = Date.now();
-      if (room.phase === 'pick' && me.power == null) { // 同一局重送不重複判定
+      if (room.phase === 'pick' && me.power == null && me.ready) { // 確定後才可發射；同一局重送不重複判定
         if (!room.escrow||room.reorder) { Object.assign(me,build); me.deck=deck; }
-        me.power = Math.max(0.35, Math.min(1, Number(body.power) || 0.85));
+        me.power = Math.max(0.35, Math.min(1.04, Number(body.power) || 0.85)); me.shootAt = null; // v2.9.52 Shoot抓準力道最高104%
         beyBump(room);
         if (room.players.every(pl=>pl.power != null)) await beyStartRound(room);
         else room.deadline = Math.max(room.deadline, Date.now()+60000); // 先發射者不害對手被逾時誤判
       } // battle/done 重送發射：回目前狀態，不報錯不重置
+      return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
+    }
+    if (act === 'foul') { // v2.9.52 官方：Shoot前後1秒外發射=失誤，兩次失誤對手+1分
+      const room = beyRoomOf(name);
+      if (!room) return sendJson(res, { ok:false, error:'no-room', msg:'房間已結束，重新排隊' }, 409);
+      const myIdx = room.players.findIndex(pl=>norm(pl.name)===norm(name));
+      const me = room.players[myIdx]; me.lastSeen = Date.now();
+      const cid = String(body.countId || '').slice(0, 60);
+      if (room.phase === 'pick' && me.power == null && cid && me.lastFoulId !== cid) {
+        me.lastFoulId = cid; me.fouls = (me.fouls || 0) + 1; me.ready = false; me.shootAt = null; me.countId = null;
+        const kind = body.kind === '太早' ? '太早' : '太晚';
+        room.deadline = Math.max(room.deadline, Date.now() + 60000);
+        if (me.fouls < 2) {
+          room.foulMsg = '⚠️ ' + name + ' ' + kind + '發射失誤（' + me.fouls + '/2）';
+          beyBump(room);
+        } else { // 兩次失誤：對手+1分，這局結束
+          if (!await beyEnsureEscrow(room))
+            return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
+          const opp = 1 - myIdx;
+          room.score[opp] += 1;
+          room.foulMsg = '⚠️ ' + name + ' 兩次發射失誤，' + room.players[opp].name + ' +1分';
+          room.final = room.score[0] >= 4 || room.score[1] >= 4;
+          room.players.forEach(pl=>{ pl.power = null; pl.fouls = 0; pl.lastFoulId = null; pl.ready = false; pl.shootAt = null; pl.countId = null; });
+          if (room.final) { room.phase = 'done'; room.doneAt = Date.now(); beyBump(room);
+            await beySettleRoom(room, room.score[0] >= 4 ? 0 : 1, '發射失誤判分，先到4分'); }
+          else { const keepMsg = room.foulMsg; beyNextRound(room); room.foulMsg = keepMsg; }
+        }
+      }
       return sendJson(res, Object.assign({ ok:true }, beyView(room, name)));
     }
     if (act === 'ack') {

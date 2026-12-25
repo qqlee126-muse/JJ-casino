@@ -5156,7 +5156,7 @@ function openBey(){
  bey={mode:'pvp',phase:'waiting',mine:_deck[0],ai:_aiDeck[0],deck:_deck,aiDeck:_aiDeck,
   slot:0,editSlot:0,cycle:0,deckLocked:false,reorder:false,pickerOpen:false,
   partTab:'blade',battleDone:false,ackRound:0,lastSeq:-1,launchRound:0,
-  aiOpp:drawAiOpponents(1)[0],power:0.85,powerDir:1,st:null,
+  aiOpp:drawAiOpponents(1)[0],power:0.85,powerDir:1,st:null,fouls:[0,0],countTxt:'',countKind:'',shootAt:0,myReady:false,oppReady:false,aiReady:false,countId:'',charge:40,lastTapAt:0,
   score:[0,0],round:1,betPlaced:false,filter:'全部',fx:[],id:null,
   pvp:{state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
    deadline:0,lastBattleRound:0,appliedSettle:false,pendingView:null,sig:''},
@@ -5190,8 +5190,7 @@ function beyPickerHTML(list,canEdit){
  else if(bey.partTab==='ratchet')grid='<div class="beyGrid beyPickerGrid beyPartGrid">'+BEY_RATCHETS.map(r=>{
    const dup=beyDeckUsedBy(bey.deck,bey.editSlot,'ratchet',r.code);
    return '<button class="btn beyPick beyPickBig'+(cur.ratchet===r.code?' on':'')+'" data-beyratchet="'+r.code+'" '+(canEdit&&dup<0?'':'disabled')+'>'
-   +r.code+(r.code===cur.stockRatchet?'（原廠）':'')+'<small>'+r.desc+'</small>'
-   +'<small>攻'+(r.atk>=0?'+':'')+r.atk+' 防'+(r.def>=0?'+':'')+r.def+' 持'+(r.sta>=0?'+':'')+r.sta+' 爆'+(r.burst>=0?'+':'')+r.burst+'</small>'+dupNote(dup)+'</button>'}).join('')+'</div>';
+   +r.code+(r.code===cur.stockRatchet?'（原廠）':'')+dupNote(dup)+'</button>'}).join('')+'</div>'; // v2.9.52 固鎖只顯示型號如1-60，無說明文字
  else grid='<div class="beyGrid beyPickerGrid beyPartGrid">'+BEY_BITS.map(b=>{
    const dup=beyDeckUsedBy(bey.deck,bey.editSlot,'bit',b.code);
    return '<button class="btn beyPick beyPickBig'+(cur.bitCode===b.code?' on':'')+'" data-beybit="'+b.code+'" '+(canEdit&&dup<0?'':'disabled')+'>'
@@ -5213,7 +5212,7 @@ function beySides(){ // 自己永遠藍色、對手紅色（PvP/AI都一樣）�
    return {cfg:deck[bey.slot]||deck[0],deck,
    playerName:pl.name,isMe:i===bey.pvp.myIndex,team:i===bey.pvp.myIndex?'blue':'red',
    submitted:!!pl.submitted,score:bey.score[i]||0,
-   label:pl.name+(i===bey.pvp.myIndex?'（你）':'')+(pl.submitted?'・已發射 ✅':'・等待發射'),
+   label:pl.name+(i===bey.pvp.myIndex?'（你）':'')+(pl.submitted?'・已發射 ✅':pl.ready?'・已確定 ✅':'・未確定'),
    skin:pl.skin}})}
  if(bey.mode==='pvp')return [{cfg:bey.mine,deck:bey.deck,playerName:curName,isMe:true,team:'blue',submitted:!!bey.pvp.submitted,score:bey.score[0]||0,label:curName+'（你）',skin:wallet.skin||'jj'},
   {cfg:Object.assign({},bey.mine,{color:'#5a6478',name:'等待玩家加入…',combo:'等待玩家加入…'}),
@@ -5237,10 +5236,10 @@ function beyTopHTML(side){
 }
 function renderBey(){
  const s=$('beyScreen');if(!s||!bey)return;
- const busy=bey.phase==='battle'||bey.phase==='power';
+ const busy=bey.phase==='battle'||bey.phase==='count';
  const pvp=bey.mode==='pvp';
  const submitted=pvp&&bey.pvp.submitted;
- const canEdit=!busy&&!submitted&&!bey.deckLocked&&bey.phase!=='done'&&bey.phase!=='aborted';
+ const canEdit=!busy&&!submitted&&!bey.myReady&&!bey.deckLocked&&bey.phase!=='done'&&bey.phase!=='aborted'; // 確定後3顆順序鎖定
  const gridLock=!canEdit;
  const list=BEY_CONFIGS.filter(c=>bey.filter==='全部'||c.series===bey.filter||c.region===bey.filter);
  const sides=beySides();
@@ -5249,12 +5248,13 @@ function renderBey(){
  let mainBtn='',subBtns='';
  if(pvp){
   if(bey.phase==='waiting')mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>⏳ 等待玩家加入…（可先選陀螺）</button>';
-  else if(bey.phase==='power')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">🚀 放開發射！</button>';
+  else if(bey.phase==='count')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">🌀 連點集氣！Shoot時發射</button>';
   else if(bey.phase==='battle')mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>🌀 對戰中…</button>';
   else if(bey.phase==='done')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyRequeue">👥 再排一場（下注 '+fmt(BEY_STAKE)+'）</button>';
   else if(bey.phase==='aborted')mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyRequeue">👥 重新排隊</button>';
   else if(submitted)mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>⏳ 已發射，等對手發射…</button>';
-  else mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">🚀 發射第'+bey.round+'局'+(bey.pvp.escrow?'':'（下注 '+fmt(BEY_STAKE)+'）')+'</button>';
+  else if(bey.myReady)mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>✅ 已確定上場，等對手確定…</button>';
+  else mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">✅ 確定上場陀螺（鎖定3顆順序）'+(bey.oppReady?'・對手已確定！':'')+'</button>';
   if(bey.phase==='waiting'||bey.phase==='done'||bey.phase==='aborted')
    subBtns='<button class="btn beySubBtn" id="beyToAi">🤖 沒人，先跟AI打（'+escHtml(bey.aiOpp.name)+'）</button>';
   else if(bey.phase==='pick')
@@ -5262,10 +5262,11 @@ function renderBey(){
  }else{
   if(wallet.balance<BEY_STAKE&&!busy&&!bey.betPlaced)
    mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyRefill">💝 免費補滿 '+fmt(BEY_STAKE)+' 再戰</button>';
+  else if(bey.phase==='pick'&&bey.myReady)mainBtn='<button class="btn primary bjBigBtn beyLaunch" disabled>✅ 已確定上場，等AI確定…</button>';
   else mainBtn='<button class="btn primary bjBigBtn beyLaunch" id="beyLaunch">'
-   +(bey.phase==='power'?'🚀 放開發射！':bey.phase==='battle'?'🌀 對戰中…'
+   +(bey.phase==='count'?'🌀 連點集氣！Shoot時發射':bey.phase==='battle'?'🌀 對戰中…'
      :bey.phase==='done'?'🚀 再來一場（下注 '+fmt(BEY_STAKE)+'）'
-     :'🚀 發射第'+bey.round+'局'+(bey.betPlaced?'':'（下注 '+fmt(BEY_STAKE)+'）'))+'</button>';
+     :'✅ 確定上場陀螺（鎖定3顆順序）')+'</button>';
  }
  const oldGrid=s.querySelector('.beyPickerGrid'),oldScroll=oldGrid?oldGrid.scrollTop:0;
  s.innerHTML='<button class="btn exitBtn" id="beyBack">🚪 回大廳</button>'
@@ -5281,8 +5282,9 @@ function renderBey(){
   +beyDeckHTML(sides,canEdit)
   +'<div class="beyArenaWrap"><canvas id="beyCanvas" width="720" height="720"></canvas></div>'
   +'<div class="bjMsg beyMsg">'+bey.msg+'</div>'
-  +'<div class="beyPoints">第'+(bey.slot+1)+'顆出戰・停轉1分・擊飛Over2分（極限口兩旁角落袋）・爆裂2分・極限3分（中央洞）・平手同編號重打・3回合未分重新排順序</div>'
-  +(bey.phase==='power'?'<div class="beyPower"><i style="width:'+Math.round(bey.power*100)+'%"></i><span>發射力道 '+Math.round(bey.power*100)+'%</span></div>':'')
+  +'<div class="beyPoints">第'+(bey.slot+1)+'顆出戰・停轉1分・擊飛Over2分（極限口兩旁角落袋）・爆裂2分・極限3分（中央洞）・平手同編號重打・3回合未分重新排順序・發射失誤兩次對手+1分</div>'
+  +'<div class="beyPoints">⚠️ 發射失誤 '+((bey.fouls&&bey.fouls[bey.mode==='pvp'?(bey.pvp.myIndex||0):0])||0)+'/2・連點集氣越多越強・Shoot前後1秒內要有點擊，太早停手/太晚沒點=失誤・兩次對手+1分</div>'
+  +(bey.phase==='count'?'<div class="beyPower"><i style="width:'+Math.round(Math.min(100,bey.charge))+'%"></i><span>集氣力道 '+Math.round(bey.charge)+'%・快速連點發射鈕！</span></div>':'')
   +'<div class="beyBuild"><div class="beyBuildName">🔧 我的第'+(bey.editSlot+1)+'顆：<b>'+escHtml(bey.deck[bey.editSlot].combo)+'</b>'
   +(bey.deck[bey.editSlot].isStock?'（原廠配置）':'（改裝）')
   +(bey.deckLocked?'・🔒 比賽中不能換（3回合後可重新排）':'・點上方順序格選顆')
@@ -5290,7 +5292,8 @@ function renderBey(){
   +'<button class="btn primary beyPickerBtn" id="beyOpenPicker" '+(gridLock?'disabled':'')+'>🪟 選部件（浮動視窗・大格好選）</button></div>'
   +beyPickerHTML(list,canEdit)
   +mainBtn+(subBtns?'<div class="beySubBtns">'+subBtns+'</div>':'')
-  +'</div>';
+  +'</div>'
+  +(bey.countTxt?'<div class="beyCountOverlay"><div class="beyCountTxt '+bey.countKind+'">'+bey.countTxt+'</div></div>':'');
  const ng=s.querySelector('.beyPickerGrid');if(ng)ng.scrollTop=oldScroll;
  const beySyncPick=()=>{if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick')&&!bey.pvp.submitted)
    beyApi('pick').then(j=>beyApplyView(j))};
@@ -5323,9 +5326,10 @@ function renderBey(){
  const on=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
  on('beyBack',beyBack);
  on('beyLaunch',beyLaunchBtn);
+ const _cv=$('beyCanvas');if(_cv)_cv.onclick=()=>{if(bey&&bey.phase==='count')beyChargeTap()};
  on('beyRefill',()=>{wallet.balance=BEY_STAKE;saveWallet();updateWalletHUD();renderBey()});
  on('beyToAi',()=>beySwitchMode('ai'));
- on('beyRequeue',()=>{bey.score=[0,0];bey.round=1;bey.st=null;bey.slot=0;bey.cycle=0;bey.deckLocked=false;bey.reorder=false;beySyncMine();
+ on('beyRequeue',()=>{bey.score=[0,0];bey.round=1;bey.st=null;bey.slot=0;bey.cycle=0;bey.deckLocked=false;bey.reorder=false;bey.fouls=[0,0];bey.countTxt='';bey.myReady=false;bey.aiReady=false;bey.oppReady=false;beySyncMine();
   bey.pvp={state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
    deadline:0,lastBattleRound:0,appliedSettle:false,pendingView:null,sig:''};
   bey.phase='waiting';bey.msg='👥 重新排隊中…';renderBey();beyStartQueue()});
@@ -5336,7 +5340,7 @@ function renderBey(){
 }
 function beyBack(){
  if(!bey)return;
- if(bey.phase==='battle'||bey.phase==='power'||bey.betPlaced){
+ if(bey.phase==='battle'||bey.phase==='count'||bey.betPlaced){
   toast('<div class="settleLabel">🌀 這場先到4分，打完再回大廳</div>');return}
  if(bey.mode==='pvp'&&bey.pvp.escrow&&bey.phase!=='done'&&bey.phase!=='aborted'){
   toast('<div class="settleLabel">🌀 已扣注，先打完或按認輸離開</div>');return}
@@ -5347,17 +5351,17 @@ function beyBack(){
 }
 function beySwitchMode(mode){
  if(!bey||bey.mode===mode)return;
- if(bey.phase==='battle'||bey.phase==='power'||bey.betPlaced)return;
+ if(bey.phase==='battle'||bey.phase==='count'||bey.betPlaced)return;
  if(mode==='ai'){
   if(bey.mode==='pvp'&&bey.pvp.escrow&&bey.phase!=='done'&&bey.phase!=='aborted')return;
   if(bey.mode==='pvp'&&(bey.phase==='waiting'||bey.phase==='pick'))beyApi('leave');
   beyStopPoll();window.__beyPvpLock=false;
-  bey.mode='ai';bey.phase='pick';bey.score=[0,0];bey.round=1;bey.st=null;bey.betPlaced=false;
+  bey.mode='ai';bey.phase='pick';bey.score=[0,0];bey.round=1;bey.st=null;bey.betPlaced=false;bey.fouls=[0,0];bey.countTxt='';bey.myReady=false;bey.aiReady=false;bey.oppReady=false;clearInterval(beyPowerTimer);
   bey.slot=0;bey.cycle=0;bey.deckLocked=false;bey.reorder=false;bey.aiDeck=beyAiDeck();beySyncMine();
   bey.msg='🤖 '+bey.aiOpp.name+' 進來了！3on3排好3顆順序，先到4分贏整場，固定下注 '+fmt(BEY_STAKE);
   renderBey();return;
  }
- bey.mode='pvp';bey.phase='waiting';bey.score=[0,0];bey.round=1;bey.st=null;
+ bey.mode='pvp';bey.phase='waiting';bey.score=[0,0];bey.round=1;bey.st=null;bey.fouls=[0,0];bey.countTxt='';bey.myReady=false;bey.aiReady=false;bey.oppReady=false;clearInterval(beyPowerTimer);
  bey.slot=0;bey.cycle=0;bey.deckLocked=false;bey.reorder=false;beySyncMine();
  bey.pvp={state:'idle',roomId:null,myIndex:0,players:[],escrow:false,submitted:false,
   deadline:0,lastBattleRound:0,appliedSettle:false,pendingView:null,sig:''};
@@ -5436,21 +5440,35 @@ function beyApplyView(j,force){
  if(room.phase==='done'){beyApplyDone(room);return}
  if(room.phase==='aborted'){beyApplyAbort(room);return}
  // pick
- if(bey.phase==='power'){bey.round=room.round;return} // 力道條跑動中不被poll打斷
- bey.phase='pick';bey.round=room.round;bey.score=room.score.slice();bey.st=null;
+ bey.myReady=!!(room.players[room.myIndex]&&room.players[room.myIndex].ready);
+ bey.oppReady=!!(room.players[1-room.myIndex]&&room.players[1-room.myIndex].ready);
+ if(bey.phase==='count'){bey.round=room.round;return} // 倒數中不被poll打斷
+ const _me=room.players[room.myIndex];
+ if(_me&&_me.shootAt&&_me.countId&&_me.countId!==bey.countId&&!bey.pvp.submitted){
+  // 雙方都確定：伺服器同步Shoot時刻，兩邊一起3,2,1 Go Shoot
+  bey.round=room.round;bey.score=room.score.slice();bey.fouls=(room.fouls||[0,0]).slice();
+  bey.slot=room.slot||0;beySyncMine();
+  beyStartCountdown(performance.now()+(_me.shootAt-room.serverTime),_me.countId);
+  return;
+ }
+ bey.phase='pick';bey.round=room.round;bey.score=room.score.slice();bey.st=null;bey.fouls=(room.fouls||[0,0]).slice();
  bey.slot=room.slot||0;bey.reorder=!!room.reorder;
  bey.deckLocked=!!room.escrow&&!room.reorder;if(room.reorder)bey.editSlot=bey.slot;
  beySyncMine();
  const opp=room.players[1-room.myIndex];
  const secs=Math.max(0,Math.ceil((room.deadline-Date.now())/1000));
  bey.msg=bey.pvp.submitted?(opp.submitted?'✅ 雙方都已發射，開打！':'⏳ 你已發射 ✅，等 '+opp.name+' 發射…')
-  :(opp.submitted?'⚡ '+opp.name+' 已發射 ✅，輪到你發射！'
+  :(opp.submitted?'⚡ '+opp.name+' 已發射 ✅，按確定後倒數發射！'
+   :bey.myReady&&!bey.oppReady?'✅ 你已確定上場（3顆順序鎖定），等 '+opp.name+' 確定，兩邊都確定才倒數'
+   :bey.oppReady&&!bey.myReady?'⚡ '+opp.name+' 已確定上場，排好3顆順序按「確定上場陀螺」'
+   :bey.myReady&&bey.oppReady?'✅ 雙方都確定，倒數開始！'
    :room.reorder?'🔀 3回合未分勝負，重新排3顆順序再發射！對手 '+opp.name
    :room.escrow?'🌀 第'+room.round+'局・第'+((room.slot||0)+1)+'顆出戰，發射！對手 '+opp.name+' 等待發射'
                :'👥 配對成功！對手 '+opp.name+'，排好3顆順序，雙方發射才扣注 '+fmt(BEY_STAKE))
   +'（'+secs+'秒）';
- const sig=JSON.stringify([room.seq,room.phase,room.round,room.slot,room.reorder,room.players,room.escrow,room.score,Math.ceil(secs/5)]);
- if(sig!==bey.pvp.sig||force){bey.pvp.sig=sig;if(bey.phase!=='power')renderBey()}
+ if(room.foulMsg)bey.msg=room.foulMsg+'・'+bey.msg;
+ const sig=JSON.stringify([room.seq,room.phase,room.round,room.slot,room.reorder,room.players,room.escrow,room.score,room.fouls,room.foulMsg,Math.ceil(secs/5)]);
+ if(sig!==bey.pvp.sig||force){bey.pvp.sig=sig;if(bey.phase!=='count')renderBey()}
 }
 function beyApplyAbort(room){
  beyStopPoll();window.__beyPvpLock=false;
@@ -5490,7 +5508,7 @@ function beyStartPvpBattle(room){
  bey.st={tops:[beyNewTop(cfgA,0,r.powers[0],rng),beyNewTop(cfgB,1,r.powers[1],rng)],
   t:0,done:false,winner:-1,finish:'',points:0,events:[]};
  bey.phase='battle';bey.fx=[];bey.battleDone=false;
- bey.msg='3・2・1・發射！'+room.players[0].name+' '+cfgA.combo+' VS '+room.players[1].name+' '+cfgB.combo;
+ bey.msg='Shoot！'+room.players[0].name+' '+cfgA.combo+' VS '+room.players[1].name+' '+cfgB.combo;
  renderBey();
  beyAnimate(rng,()=>{
   const winRound=r.winner===bey.pvp.myIndex;
@@ -5533,59 +5551,160 @@ function beyAnimate(rng,onDone){
 function beyLaunchBtn(){
  if(!bey||bey.phase==='battle')return;
  if(bey.mode==='ai'&&bey.phase==='done'){
-  bey.score=[0,0];bey.round=1;bey.betPlaced=false;bey.phase='pick';bey.st=null;
+  bey.score=[0,0];bey.round=1;bey.betPlaced=false;bey.phase='pick';bey.st=null;bey.fouls=[0,0];bey.countTxt='';bey.myReady=false;bey.aiReady=false;bey.oppReady=false;
   bey.slot=0;bey.cycle=0;bey.deckLocked=false;bey.reorder=false;
   bey.aiOpp=drawAiOpponents(1)[0];bey.aiDeck=beyAiDeck();beySyncMine();
   bey.msg='🤖 '+bey.aiOpp.name+' 進來了！新的一場3on3，排好3顆順序先到4分';
   renderBey();return}
- if(bey.phase==='pick'){
-  if(bey.mode==='ai'&&!bey.betPlaced&&wallet.balance<BEY_STAKE){
-   toast('<div class="settleLabel">錢不夠下注 '+fmt(BEY_STAKE)+'</div>');renderBey();return}
-  if(bey.mode==='pvp'&&bey.pvp.submitted)return;
-  bey.phase='power';bey.power=0.35;bey.powerDir=1;bey.deckLocked=true;bey.reorder=false;bey.pickerOpen=false;
-  bey.msg='力道條跑到最滿時，再按一次放開發射！';
-  renderBey();
-  clearInterval(beyPowerTimer);
-  beyPowerTimer=setInterval(()=>{
-   if(!bey||bey.phase!=='power'){clearInterval(beyPowerTimer);return}
-   bey.power+=bey.powerDir*0.022;
-   if(bey.power>=1){bey.power=1;bey.powerDir=-1}
-   if(bey.power<=0.35){bey.power=0.35;bey.powerDir=1}
-   const bar=document.querySelector('.beyPower i'),lab=document.querySelector('.beyPower span');
-   if(bar)bar.style.width=Math.round(bey.power*100)+'%';
-   if(lab)lab.textContent='發射力道 '+Math.round(bey.power*100)+'%';
-  },30);
+ if(bey.phase==='pick'){beyConfirmReady();return}
+ if(bey.phase==='count'){beyChargeTap();return}
+}
+/* v2.9.52 官方口令：3,2,1 Go Shoot大字；Shoot前後1秒內按發射，太早/太晚=發射失誤，兩次失誤對手+1分 */
+function beyCountShow(txt,kind){
+ bey.countTxt=txt;bey.countKind=kind||'';
+ const ov=document.querySelector('.beyCountOverlay');
+ if(ov){ov.innerHTML='<div><div class="beyCountTxt '+bey.countKind+'">'+txt+'</div>'
+  +(bey.phase==='count'?'<div class="beyChargeBig">集氣 '+Math.round(bey.charge)+'%</div>':'')+'</div>'}
+ else renderBey();
+}
+function beyBeep(f,d){if(typeof beep==='function')beep(f,d||.12)}
+function beyConfirmReady(){ // 雙方先按確定鎖定3顆順序，兩邊都確定才開始倒數
+ if(!bey||bey.phase!=='pick'||bey.myReady)return;
+ if(bey.mode==='ai'){
+  if(!bey.betPlaced){
+   if(wallet.balance<BEY_STAKE){toast('<div class="settleLabel">錢不夠下注 '+fmt(BEY_STAKE)+'</div>');renderBey();return}
+   if(!window.__walletDebit(BEY_STAKE)){renderBey();return} // 整場只扣一次注，失誤判分也照算
+   bey.betPlaced=true;bey.id='bey-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
+  }
+  bey.myReady=true;bey.aiReady=false;bey.deckLocked=true;bey.pickerOpen=false;
+  bey.msg='✅ 你已確定上場（3顆順序鎖定），等 '+bey.aiOpp.name+' 確定…';renderBey();sfx('chip');
+  setTimeout(()=>{if(!bey||bey.mode!=='ai'||bey.phase!=='pick'||!bey.myReady)return;
+   bey.aiReady=true;bey.oppReady=true;
+   bey.msg='✅ 雙方都確定上場，倒數開始！';beyStartCountdown()},700);
   return;
  }
- if(bey.phase==='power'){
-  clearInterval(beyPowerTimer);sfx('chip');
-  if(bey.mode==='pvp'){ // 提交發射，伺服器判定；雙方都提交才扣注開打
-   bey.phase='pick';bey.pvp.submitted=true;bey.launchRound=bey.round;
-   bey.msg='⏳ 已發射 ✅，等對手發射…';renderBey();
-   const pw=Math.round(bey.power*1000)/1000,lr=bey.round;
-   (async()=>{for(let k=0;k<5;k++){const j=await beyApi('launch',{power:pw});
-     if(j&&j.ok){beyApplyView(j,true);return}
-     if(!bey||bey.mode!=='pvp'||bey.round!==lr)return;
-     bey.msg='⏳ 發射上報中…（自動重試）';const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
-     await new Promise(r=>setTimeout(r,700))}
-    if(bey&&bey.mode==='pvp'&&bey.round===lr){bey.pvp.submitted=false;bey.launchRound=0;
-     bey.msg='🌀 連不上雲端，再按一次發射';renderBey()}})();
-   return;
+ if(bey.pvp.submitted)return;
+ bey.myReady=true;bey.deckLocked=true;bey.pickerOpen=false;
+ bey.msg='✅ 你已確定上場（3顆順序鎖定），等對手確定，兩邊都確定才倒數…';renderBey();sfx('chip');
+ (async()=>{for(let k=0;k<5;k++){const j=await beyApi('ready');
+    if(j&&j.ok){beyApplyView(j,true);return}
+    if(!bey||bey.mode!=='pvp'||bey.phase==='count')return;
+    await new Promise(r=>setTimeout(r,700))}
+  if(bey&&bey.mode==='pvp'&&bey.phase==='pick'){bey.myReady=false;
+   bey.msg='🌀 連不上雲端，再按一次確定上場';renderBey()}})();
+}
+function beyStartCountdown(shootAtLocal,countId){
+ if(!bey||bey.phase!=='pick')return;
+ if(bey.mode==='pvp'&&bey.pvp.submitted)return;
+ bey.phase='count';bey.deckLocked=true;bey.reorder=false;bey.pickerOpen=false;bey.shootDelta=null;bey.charge=40;bey.lastTapAt=0;bey.shootShown=false;
+ bey.countId=countId||('c'+Date.now()+'-'+Math.random().toString(36).slice(2,7));
+ bey.shootAt=shootAtLocal||(performance.now()+3200); // 3,2,1,Go 各0.8秒，Shoot瞬間發射
+ bey.msg='📣 雙方都確定鎖定！3・2・1連打集氣→Go→Shoot發射，力道看連打集氣，集越多越強！';
+ const _remain=bey.shootAt-performance.now();
+ bey.countTxt=_remain>2400?'3':_remain>1600?'2':_remain>800?'1':_remain>0?'Go':'Shoot!';
+ bey.countKind=bey.countTxt==='Go'?'go':bey.countTxt==='Shoot!'?'shoot':'';
+ renderBey();beyBeep(bey.countTxt==='Shoot!'?1320:660,.14);
+ const steps=[[800,'2','',660],[1600,'1','',660],[2400,'Go','go',880],[3200,'Shoot!','shoot',1320]];
+ let shown=steps.filter(st=>performance.now()-(bey.shootAt-3200)>=st[0]).length;
+ clearInterval(beyPowerTimer);
+ let lastTick=performance.now();
+ beyPowerTimer=setInterval(()=>{
+  if(!bey||bey.phase!=='count'){clearInterval(beyPowerTimer);return}
+  const now=performance.now(),el=now-(bey.shootAt-3200);
+  bey.charge=Math.max(35,bey.charge-(now-lastTick)/1000*5);lastTick=now; // 集氣慢慢漏，連點才衝得高
+  beyChargeUI();
+  while(shown<steps.length&&el>=steps[shown][0]){
+   beyCountShow(steps[shown][1],steps[shown][2]);beyBeep(steps[shown][3],steps[shown][1]==='Shoot!'?.3:.14);shown++}
+  if(now>=bey.shootAt&&!bey.shootShown){ // Shoot瞬間判斷
+   bey.shootShown=true;
+   if(bey.lastTapAt&&bey.lastTapAt>=bey.shootAt-1000){beyLaunchNow()} // Shoot前1秒內還在連點集氣：Shoot瞬間發射
+   else if(bey.lastTapAt){clearInterval(beyPowerTimer);beyFoul('太早')} // 太早停手（最後點擊早於Shoot前1秒）
+   // 完全沒點：等Shoot後1秒內補點，逾時太晚失誤
   }
-  if(!bey.betPlaced){ // 整場只扣一次注
-   if(!window.__walletDebit(BEY_STAKE)){bey.phase='pick';renderBey();return}
-   bey.betPlaced=true;
-   bey.id='bey-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
-  }
-  const aiPower=0.86+Math.random()*0.18; // AI發射力道86%–104%，玩家抓準滿格才有優勢
-  bey.st={tops:[beyNewTop(bey.mine,0,bey.power,Math.random),
-                beyNewTop(bey.ai,1,aiPower,Math.random)],
-   t:0,done:false,winner:-1,finish:'',points:0,events:[]};
-  bey.phase='battle';bey.fx=[];
-  bey.msg='3・2・1・發射！'+curName+' '+bey.mine.combo+' VS '+bey.aiOpp.name+' '+bey.ai.combo;
-  renderBey();
-  beyAnimate(Math.random,beyRoundDone);
+  if(bey.phase==='count'&&now>bey.shootAt+1000){clearInterval(beyPowerTimer);beyFoul('太晚')}
+ },40);
+}
+function beyChargeUI(){
+ const bar=document.querySelector('.beyPower i'),lab=document.querySelector('.beyPower span');
+ if(bar)bar.style.width=Math.round(Math.min(100,bey.charge))+'%';
+ if(lab)lab.textContent='集氣力道 '+Math.round(bey.charge)+'%・快速連點發射鈕！';
+ const btn=document.querySelector('.beyLaunch');
+ if(btn&&bey.phase==='count')btn.textContent='🌀 連點集氣！力道 '+Math.round(bey.charge)+'%';
+ const big=document.querySelector('.beyChargeBig');
+ if(big)big.textContent='集氣 '+Math.round(bey.charge)+'%'; // 集氣數值跟著連打增加即時顯示
+}
+function beyChargeTap(){ // 快速連點發射鈕集氣，Shoot時看力道，集越多越強
+ if(!bey||bey.phase!=='count')return;
+ const now=performance.now();
+ bey.lastTapAt=now;
+ bey.charge=Math.min(104,bey.charge+3); // 每點+3%，上限104%
+ beyChargeUI();beyBeep(900+bey.charge*4,.04);
+ if(now>bey.shootAt&&now<=bey.shootAt+1000)beyLaunchNow(); // Shoot後1秒內補點：馬上發射（力道已漏一些）
+}
+function beyLaunchNow(){
+ if(!bey||bey.phase!=='count')return;
+ clearInterval(beyPowerTimer);
+ const delta=(performance.now()-bey.shootAt)/1000;
+ bey.shootDelta=delta;
+ bey.power=Math.max(0.35,Math.min(1.04,bey.charge/100)); // Shoot時集氣量=發射力道
+ beyCountShow('Shoot!','shoot');beyBeep(1320,.25);sfx('chip');
+ setTimeout(()=>{if(bey){bey.countTxt='';const ov=document.querySelector('.beyCountOverlay');if(ov)ov.remove()}},650);
+ if(bey.mode==='pvp'){ // 提交發射，伺服器判定；雙方都提交才扣注開打
+  bey.phase='pick';bey.pvp.submitted=true;bey.launchRound=bey.round;
+  bey.msg='⏳ Shoot集氣力道'+Math.round(bey.power*100)+'% 已發射 ✅，等對手發射…';renderBey();
+  const pw=Math.round(bey.power*1000)/1000,lr=bey.round;
+  (async()=>{for(let k=0;k<5;k++){const j=await beyApi('launch',{power:pw});
+    if(j&&j.ok){beyApplyView(j,true);return}
+    if(!bey||bey.mode!=='pvp'||bey.round!==lr)return;
+    bey.msg='⏳ 發射上報中…（自動重試）';const m=document.querySelector('.beyMsg');if(m)m.textContent=bey.msg;
+    await new Promise(r=>setTimeout(r,700))}
+   if(bey&&bey.mode==='pvp'&&bey.round===lr){bey.pvp.submitted=false;bey.launchRound=0;bey.myReady=false;
+    bey.msg='🌀 連不上雲端，再按一次確定上場';renderBey()}})();
+  return;
  }
+ const aiPower=0.86+Math.random()*0.18; // AI發射力道86%–104%，集氣衝高才有優勢
+ bey.st={tops:[beyNewTop(bey.mine,0,bey.power,Math.random),
+               beyNewTop(bey.ai,1,aiPower,Math.random)],
+  t:0,done:false,winner:-1,finish:'',points:0,events:[]};
+ bey.phase='battle';bey.fx=[];bey.fouls=[0,0];
+ bey.msg='Shoot！'+curName+' '+bey.mine.combo+' VS '+bey.aiOpp.name+' '+bey.ai.combo
+  +'・集氣力道'+Math.round(bey.power*100)+'%';
+ renderBey();
+ beyAnimate(Math.random,beyRoundDone);
+}
+function beyFoul(kind){ // 太早/太晚發射失誤；兩次失誤對手+1分（官方）
+ if(!bey)return;
+ beyBeep(220,.3);sfx('card');
+ beyCountShow('⚠️ '+kind+'發射失誤！','foul');
+ setTimeout(()=>{if(bey&&bey.phase!=='count'){bey.countTxt='';const ov=document.querySelector('.beyCountOverlay');if(ov)ov.remove()}},1400);
+ if(bey.mode==='pvp'){
+  bey.phase='pick';bey.myReady=false;
+  const cid=bey.countId,lr=bey.round;
+  bey.msg='⚠️ '+kind+'發射失誤！上報中…';renderBey();
+  (async()=>{for(let k=0;k<5;k++){const j=await beyApi('foul',{kind,countId:cid});
+     if(j&&j.ok){beyApplyView(j,true);return}
+     if(!bey||bey.mode!=='pvp')return;
+     await new Promise(r=>setTimeout(r,700))}
+   if(bey&&bey.mode==='pvp'&&bey.round===lr){bey.msg='⚠️ '+kind+'發射失誤（連不上雲端，未計）・再按確定上場';renderBey()}})();
+  return;
+ }
+ bey.fouls[0]=(bey.fouls[0]||0)+1;
+ if(bey.fouls[0]<2){
+  bey.phase='pick';bey.myReady=false;bey.aiReady=false;bey.oppReady=false;
+  bey.msg='⚠️ '+kind+'發射失誤（'+bey.fouls[0]+'/2）・再按「確定上場」，雙方確定後連點集氣到Shoot！';
+  renderBey();return;
+ }
+ // 兩次失誤：對手+1分，這局結束換下一顆
+ bey.fouls=[0,0];bey.score[1]+=1;bey.myReady=false;bey.aiReady=false;bey.oppReady=false;
+ const title='⚠️ 兩次發射失誤，'+bey.aiOpp.name+' +1分';
+ if(bey.score[1]>=4){beySettle(title);return}
+ bey.phase='pick';bey.round++;bey.cycle++;
+ if(bey.cycle>=3){bey.cycle=0;bey.slot=0;bey.deckLocked=false;bey.reorder=true;
+  bey.aiDeck.sort(()=>Math.random()-0.5);beySyncMine();
+  bey.msg=title+'・比分 '+bey.score[0]+' : '+bey.score[1]+'・🔀 3回合未分，重新排3顆順序再發射';
+ }else{bey.slot=bey.cycle;beySyncMine();
+  bey.msg=title+'・比分 '+bey.score[0]+' : '+bey.score[1]+'・第'+(bey.slot+1)+'顆出戰，發射下一局'}
+ renderBey();
 }
 function drawBeyTop(ctx,tp,cx,cy,scale){
  const c=tp.cfg,sink=tp.sink||0,r=0.135*scale*(1-0.55*sink); // 掉進洞縮小下沉
@@ -5776,7 +5895,7 @@ function beyRoundDone(){
  const finishName={'停轉':'停轉','擊飛':'擊飛 Over Finish','極限':'極限 Xtreme Finish','爆裂':'爆裂 Burst Finish','判定':'判定'}[bey.st.finish]||bey.st.finish;
  const roundTitle=(winRound?'🎉 你':'💥 '+bey.aiOpp.name)+' '+finishName+' +'+pts+'分';
  if(bey.score[0]>=4||bey.score[1]>=4){beySettle(roundTitle);return}
- bey.phase='pick';bey.round++;bey.cycle++;
+ bey.phase='pick';bey.round++;bey.cycle++;bey.fouls=[0,0];bey.myReady=false;bey.aiReady=false;bey.oppReady=false;
  if(bey.cycle>=3){ // 官方：3回合未分，重新排列順序繼續
   bey.cycle=0;bey.slot=0;bey.deckLocked=false;bey.reorder=true;
   bey.aiDeck.sort(()=>Math.random()-0.5);beySyncMine();

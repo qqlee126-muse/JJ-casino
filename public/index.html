@@ -1769,6 +1769,42 @@ body.pkOpen #walletHud{left:8px!important;top:8px!important;font-size:16px!impor
 @media(max-width:560px){.beyDeckWho{flex-basis:52px;font-size:11.5px}.beyDeckSlot{min-height:42px}
  .beyPickerGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.beyArenaWrap{height:min(36dvh,94vw)!important}}
 @media(orientation:landscape) and (max-height:560px){.beyArenaWrap{height:34dvh!important;min-height:120px}}
+
+/* v2.9.52 陀螺底部不切：競技盤彈性縮、安全區、底部發射鈕完整一屏＋官方口令大字 */
+#beyScreen{padding:calc(52px + env(safe-area-inset-top)) 6px calc(8px + env(safe-area-inset-bottom))!important}
+.beyCab{height:100%;gap:3px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));justify-content:flex-start}
+.beyCab>*{flex:0 0 auto;min-height:0}
+.beyCab .bjTitle{font-size:19px;line-height:1.15;padding-left:104px;text-align:center}
+.beyCab .bjTitle small{display:none}
+#beyBack{top:calc(54px + env(safe-area-inset-top))!important;min-height:40px!important;font-size:15px!important;padding:6px 12px!important}
+.beyModes{max-width:460px}.beyModeBtn{min-height:34px;font-size:15px}
+.beyCab .bjLed{gap:8px}.beyCab .bjLed small{font-size:10px}.beyCab .bjLed b{font-size:17px}
+.beySide{padding:3px 6px}.beySideName{font-size:13.5px}.beyCombo{font-size:12.5px}
+.beyStats.mini .beyStat{font-size:9px;line-height:1.3;gap:3px}
+.beyStats.mini .beyStat span{flex:0 0 36px;white-space:nowrap}
+.beyStats.mini .beyStat i{min-width:0}.beyStats.mini .beyStat em{flex:0 0 20px}
+.beyDeckBoard{gap:3px}.beyDeckSlot{min-height:38px;padding:3px 4px;font-size:12.5px}
+.beyDeckSlot small{font-size:10px}
+.beyArenaWrap{flex:1 1 auto!important;height:auto!important;min-height:0!important;width:100%}
+#beyCanvas{width:auto;height:auto;max-width:100%;max-height:100%;aspect-ratio:1}
+.beyMsg{font-size:14px;line-height:1.3;max-height:2.6em}
+.beyBuild{padding:4px 8px}.beyBuildName{font-size:12.5px;line-height:1.3}
+.beyPickerBtn{min-height:40px;font-size:15.5px;margin-top:4px}
+.beyLaunch{flex:0 0 auto!important;min-height:54px!important;font-size:20px!important;width:100%;max-width:460px}
+.beySubBtns{flex:0 0 auto}.beySubBtn{min-height:36px}
+.beyCountOverlay{position:fixed;inset:0;z-index:75;display:flex;align-items:center;justify-content:center;
+ pointer-events:none;text-align:center;padding:0 10px;box-sizing:border-box}
+.beyCountTxt{font-weight:900;font-size:clamp(72px,22vw,170px);line-height:1;color:#fff;
+ -webkit-text-stroke:3px rgba(0,0,0,.55);text-shadow:0 6px 0 rgba(0,0,0,.45),0 0 44px rgba(255,215,106,.85);
+ animation:beyCountPop .45s ease-out}
+.beyCountTxt.go{color:#ffe27a}.beyCountTxt.shoot{color:#37e08a;font-size:clamp(64px,19vw,150px)}
+.beyCountTxt.foul{color:#ff5a4a;font-size:clamp(34px,10vw,72px);line-height:1.25}
+.beyChargeBig{font-weight:900;font-size:clamp(34px,10vw,64px);color:#ffe27a;text-shadow:0 4px 0 rgba(0,0,0,.5),0 0 30px rgba(255,215,106,.8);margin-top:6px}
+@keyframes beyCountPop{0%{transform:scale(1.65);opacity:0}35%{transform:scale(1);opacity:1}100%{transform:scale(.96)}}
+@media(min-width:700px){.beyCab .bjTitle{font-size:24px;padding-left:0}.beyCab .bjTitle small{display:block}
+ .beyArenaWrap{flex:1 1 auto!important}}
+@media(orientation:landscape) and (max-height:560px){
+ .beyCab .bjTitle{display:none}.beyDeckSlot{min-height:32px}.beyLaunch{min-height:46px!important}}
 </style>
 <style>
 #mpJoinBtn{position:fixed;left:50%;transform:translateX(-50%);bottom:118px;z-index:90;display:none;
@@ -2496,12 +2532,12 @@ opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s;z-index:
 <div class="modal" id="modal"><div class="box"><div id="modalText"></div>
 <div class="row" style="margin-top:16px"><button class="btn primary" id="modalOk">知道了</button>
 <button class="btn ghost hidden" id="modalCancel">取消</button></div></div></div>
-<div id="version">v2.9.51</div>
-<script src="qrcode.min.js?v=2951"></script>
-<script src="games.js?v=2951"></script>
-<script src="app.js?v=2951"></script>
-<script src="mahjong.js?v=2951"></script>
-<script src="poker.js?v=2951"></script>
-<script src="hls.min.js?v=2951"></script>
-<script src="casino.js?v=2951"></script>
+<div id="version">v2.9.52</div>
+<script src="qrcode.min.js?v=2952"></script>
+<script src="games.js?v=2952"></script>
+<script src="app.js?v=2952"></script>
+<script src="mahjong.js?v=2952"></script>
+<script src="poker.js?v=2952"></script>
+<script src="hls.min.js?v=2952"></script>
+<script src="casino.js?v=2952"></script>
 </body></html>
