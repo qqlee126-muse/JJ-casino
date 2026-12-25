@@ -410,8 +410,8 @@ async function fetchStockData(force){
 window.__fetchStockData=fetchStockData;
 /* v2.9.17 傳送門：連其他遊戲（先開門，贏錢帶回錢包之後再接；回賭城錢包不變） */
 const PORTALS=[
- {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2948'},
- {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2948'},
+ {id:'portal-brawl',name:'火材人大亂鬥',sub:'🥊 格鬥傳送門',icon:'🥊',x:360,y:3920,w:330,h:170,kind:'portal',color:'#8a1f3a',url:'games/stickman/index.html?v=2950'},
+ {id:'portal-sengoku',name:'戰國傳說',sub:'⚔️ 戰國傳送門',icon:'⚔️',x:1050,y:3920,w:330,h:170,kind:'portal',color:'#1f4a8a',url:'games/sengoku/index.html?v=2950'},
  {id:'portal-assault',name:'JJ雙人突擊',sub:'🔫 突擊傳送門・即將開放',icon:'🔫',x:1740,y:3920,w:330,h:170,kind:'portal',color:'#3a6e1f',url:null},
 ];
 const ALL=TABLES.concat(slots,[mariTable,beyTable,wardrobe,arenaDoor,boardSign,jukebox,officeCctv,officeMgr,statue,stockWall,stockPc,stockNpc],PORTALS);
@@ -423,7 +423,7 @@ const ALL=TABLES.concat(slots,[mariTable,beyTable,wardrobe,arenaDoor,boardSign,j
  slots.forEach((s,i)=>{s.x=[260,720,1880,2340][i];s.y=4020});
  mariTable.x=1300;mariTable.y=4020;
  wardrobe.x=430;wardrobe.y=4450;boardSign.x=1300;boardSign.y=4450;arenaDoor.x=2170;arenaDoor.y=4450;
- beyTable.x=1300;beyTable.y=4980; // v2.9.46 競技場獨佔一列放空：排行榜下方、左右走道寬、標籤不重疊
+ beyTable.x=430;beyTable.y=4980; // v2.9.50 競技場搬到換角色(430,4450)下面空曠處，不擠排行榜(1300,4450)
  jukebox.x=1080;jukebox.y=5570;statue.x=2050;statue.y=5150; // v2.9.46 雕像/點唱機移開競技場周圍
  STOCK.x=60;STOCK.y=5400;OFFICE.x=1780;OFFICE.y=5400;
  stockWall.x=370;stockWall.y=5490;stockPc.x=370;stockPc.y=5680;stockNpc.x=588;stockNpc.y=5722;
@@ -1583,7 +1583,7 @@ function openTradeDialog(side,code,name,price,ownShares){
   $('sgMsg').textContent='成交中…（最多等15秒）';
   if(!pendingTradeId)pendingTradeId='t-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
   const tradeId=pendingTradeId;
-  try{const j=await sgFetch('/api/stock/trade',{code,side,shares:sh,tradeId});
+  try{const j=await sgFetch('/api/stock/trade',{code,side,shares:sh,tradeId,localAccount:sgAccountCache||undefined}); // v2.9.50 成交前先恢復真庫存
    if(!j.ok){$('sgMsg').textContent=(j.msg||'成交失敗')+'，可改股數或再按一次';
     if(j.error!=='save-fail')pendingTradeId=null;
     $('sgConfirm').disabled=false;return}
@@ -1603,6 +1603,21 @@ function openTradeDialog(side,code,name,price,ownShares){
    $('sgMsg').textContent='成交逾時、尚未確認成交。再按一次會重試同一筆，不會重複扣款';
    $('sgConfirm').disabled=false}}};
 window.__loadStockGame=loadStockGame;
+let _sgAutoAt=0;
+async function sgAutoRestoreAll(){ // v2.9.50 全部真人J幣恢復：進賭城就帶本機真庫存上雲，不用開股票頁；佔位不蓋真庫存
+ if(!nameConfirmed||Date.now()-_sgAutoAt<30000)return; _sgAutoAt=Date.now();
+ try{
+  const caches=[];
+  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);
+   if(!k||!k.startsWith('jj-sg-account-'))continue;
+   try{const j=JSON.parse(localStorage.getItem(k)||'null');
+    if(j&&j.account&&j.account.name&&!sgIsPlaceholderAcc(j.account))caches.push(j.account)}catch(e){}}
+  for(const acc of caches){
+   if(normName(acc.name)===normName(curName)){sgRestoreLocal();await sgLoadAccount().catch(()=>{})}
+   else await sgFetch('/api/stock/restore-real',{targetName:acc.name,localAccount:acc}).catch(()=>{});
+  }
+ }catch(e){}}
+window.__sgAutoRestoreAll=sgAutoRestoreAll;
 /* v2.9.43 股王排行榜分頁 */
 let boardTab='casino',sgRankCache=null,sgRankAt=0,sgRankOpen=null;
 function boardTabsHTML(){return '<div class="boardTabs">'
@@ -3608,6 +3623,7 @@ async function cloudSyncNow(force){
    _aiSimCache=null;if(typeof drawBoardSign==='function')drawBoardSign._cache=null} // 主管倍率雲端為準
   if(Array.isArray(r.aiVsEvents))cloudAiVsEvents=r.aiVsEvents;
   repairKnownRealsToCloud(base,r.players); // v2.9.30 本機有別人真紀錄、雲端缺/佔位就補傳修復
+  if(typeof sgAutoRestoreAll==='function')sgAutoRestoreAll(); // v2.9.50 全部真人J幣庫存自動恢復
   uploadAiVsEvents(base);
   if(nameConfirmed||force){
    let mine=r.players.find(e=>normName(e.name||'')===normName(curName))||null;

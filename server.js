@@ -493,7 +493,19 @@ function sgRestoreKnown(g){ // v2.9.49 J爸庫存被佔位重置：恢復台積�
 function sgDb(){ if(!db.stockGame||typeof db.stockGame!=='object')db.stockGame={accounts:{},ai:{}};
   if(!db.stockGame.accounts||typeof db.stockGame.accounts!=='object')db.stockGame.accounts={};
   if(!db.stockGame.ai||typeof db.stockGame.ai!=='object')db.stockGame.ai={};
-  sgRestoreKnown(db.stockGame); return db.stockGame; }
+  // v2.9.50 全部真人J幣備份：帳戶被清/只剩100萬佔位時，用備份恢復所有人，不只J爸；佔位不蓋真庫存
+  if(!db.sgBackup||typeof db.sgBackup!=='object')db.sgBackup={accounts:{}};
+  if(!db.sgBackup.accounts||typeof db.sgBackup.accounts!=='object')db.sgBackup.accounts={};
+  let changed=false;
+  for(const [k,b] of Object.entries(db.sgBackup.accounts)){
+    if(b&&!sgIsPlaceholder(b)&&(!db.stockGame.accounts[k]||sgIsPlaceholder(db.stockGame.accounts[k]))){
+      db.stockGame.accounts[k]=JSON.parse(JSON.stringify(b)); changed=true; } }
+  sgRestoreKnown(db.stockGame);
+  for(const [k,a] of Object.entries(db.stockGame.accounts)){
+    if(a&&!sgIsPlaceholder(a)&&JSON.stringify(db.sgBackup.accounts[k])!==JSON.stringify(a)){
+      db.sgBackup.accounts[k]=JSON.parse(JSON.stringify(a)); changed=true; } }
+  if(changed)saveDb();
+  return db.stockGame; }
 function sgRestoreFromLocal(name,local){ // v2.9.49 雲端只剩佔位/本機有真庫存：用本機快照恢復，不重置
   if(!local||typeof local!=='object')return false;
   const g=sgDb(),k=norm(name),cur=g.accounts[k];
@@ -1303,6 +1315,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (p === '/api/stock/restore-real' && req.method === 'POST') { // v2.9.50 幫全部真人恢復J幣庫存（同裝置快取）
+    const body = await readBody(req);
+    const requester = String(body.name || '').trim().slice(0, 24);
+    const target = String(body.targetName || '').trim().slice(0, 24);
+    if (!requester || !target || isBanned(requester) || isBanned(target))
+      return sendJson(res, { ok:false, error:'bad' }, 400);
+    const reqRec = db.players[norm(requester)];
+    if (!reqRec || (reqRec.pwHash && !tokenOk(requester, body.authToken)))
+      return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    const cur = sgDb().accounts[norm(target)];
+    if (cur && !sgIsPlaceholder(cur)) return sendJson(res, { ok:true, restored:false, reason:'cloud-real' });
+    const restored = sgRestoreFromLocal(target, body.localAccount); // 只補缺失/佔位，真帳不覆蓋
+    if (restored) await saveDbNow().catch(()=>{});
+    return sendJson(res, { ok:true, restored:!!restored });
+  }
   if (p === '/api/stock/account' && req.method === 'POST') { // v2.9.43 J幣帳戶（初始100萬）
     const body = await readBody(req);
     const name = String(body.name || '').trim().slice(0, 24);
@@ -1328,6 +1355,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { ok:false, error:'bad' }, 400);
     if (isBanned(name)) return sendJson(res, { ok:false, error:'banned' }, 403);
     if (!tokenOk(name, body.authToken)) return sendJson(res, { ok:false, error:'unauthorized' }, 401);
+    sgRestoreFromLocal(name, body.localAccount); // v2.9.50 成交前先恢復真庫存，佔位買了不准擋恢復
     const acc = sgAccount(name);
     const tradeId = String(body.tradeId || '').slice(0, 80);
     if (tradeId && (acc.trades||[]).some(t=>t.id===tradeId)) { // v2.9.44 同一筆重送不重複成交
@@ -1388,7 +1416,7 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.49' });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.50' });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
