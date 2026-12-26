@@ -10,8 +10,32 @@ const zlib = require('zlib'); // v2.9.53 存檔gzip壓縮，避免DB長大超過
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const DATA = path.join(__dirname, 'data.json');
-const UP_URL = process.env.UPSTASH_REDIS_REST_URL || '';
-const UP_TOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+/* v2.9.54 Render環境變數貼錯自動清洗：兩筆被貼成一整段
+   UPSTASH_REDIS_REST_URL="https://...upstash.io"\nUPSTASH_REDIS_REST_TOKEN="..."
+   黏在同一個值裡。從兩個env值合併文字中抓URL與TOKEN，去引號去換行。 */
+function cleanUpstashEnv(){
+  const raw=[process.env.UPSTASH_REDIS_REST_URL||'',process.env.UPSTASH_REDIS_REST_TOKEN||''].join('\n');
+  const urlM=raw.match(/https:\/\/[A-Za-z0-9.-]+\.upstash\.io/);
+  let tok='';
+  const tokM=raw.match(/UPSTASH_REDIS_REST_TOKEN\s*=\s*"?([A-Za-z0-9._\-+/=]{20,})/);
+  if(tokM) tok=tokM[1];
+  if(!tok){ // TOKEN值本身乾淨（長token字串）或黏了URL時，抓最長token片段
+    const cands=(raw.replace(/https:\/\/[A-Za-z0-9.-]+\.upstash\.io/g,'')
+      .match(/[A-Za-z0-9._\-+/=]{30,}/g)||[])
+      .filter(s=>!/UPSTASH|REDIS|REST|TOKEN|URL/.test(s));
+    cands.sort((a,b)=>b.length-a.length); tok=cands[0]||'';
+  }
+  return { url:urlM?urlM[0]:'', tok:tok.replace(/["'\s]/g,'') };
+}
+const _up=cleanUpstashEnv();
+const UP_URL=_up.url, UP_TOK=_up.tok;
+function safeErr(e){ // 錯誤訊息不准露token/URL原文
+  let s=String(e&&e.message||e);
+  if(UP_TOK) s=s.split(UP_TOK).join('<redacted>');
+  s=s.replace(/Bearer\s+\S+/g,'Bearer <redacted>')
+     .replace(/[A-Za-z0-9._\-+/=]{40,}/g,'<redacted>');
+  return s.slice(0,120);
+}
 
 let db = { players: {}, records: [] };
 let dbLoadOk=false; // v2.9.49 載入失敗不准存檔，空DB/佔位不准蓋真庫存
@@ -68,7 +92,7 @@ async function loadDb() {
         console.log('Upstash',st,'players:',dbCounts().players);
         if(st==='empty') saveDb(); // 立刻建立key，把記憶體已補傳資料存進去
         return;
-      } catch (e) { dbLastLoadErr=String(e&&e.message||e).slice(0,120);
+      } catch (e) { dbLastLoadErr=safeErr(e);
         console.log('Upstash load fail', i, dbLastLoadErr);
         await new Promise(r=>setTimeout(r,1000*(i+1))); }
     }
@@ -77,7 +101,7 @@ async function loadDb() {
     const retry=async()=>{ if(dbLoadOk)return;
       try{ const st=await tryLoadOnce(); dbLoadOk=true; dbLoadState=st; dbLastLoadErr='';
         console.log('Upstash late',st,'players:',dbCounts().players); saveDb();
-      }catch(e){ dbLastLoadErr=String(e&&e.message||e).slice(0,120);
+      }catch(e){ dbLastLoadErr=safeErr(e);
         dbLoadRetryTimer=setTimeout(retry,20000); } };
     dbLoadRetryTimer=setTimeout(retry,20000);
     return;
@@ -125,7 +149,7 @@ function queueSave(){ // v2.9.48 合併排隊：塞車時只寫最新一份，�
       while(savedGen<dbGen){ const target=dbGen; let err=null;
         for(let i=0;i<3;i++){ try{ await writeDbOnce(); err=null; break; }
           catch(e){ err=e; await new Promise(r=>setTimeout(r,500*(i+1))); } }
-        if(err){ dbLastSaveErr=String(err.message||err).slice(0,120);
+        if(err){ dbLastSaveErr=safeErr(err);
           console.log('saveDb fail gen',target,dbLastSaveErr);
           for(let i=saveWaiters.length-1;i>=0;i--) if(saveWaiters[i].gen<=target)
             saveWaiters.splice(i,1)[0].reject(err);
@@ -1529,13 +1553,13 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/health') return sendJson(res, { ok: dbLoadOk, version: '2.9.53',
+  if (p === '/api/health') return sendJson(res, { ok: dbLoadOk, version: '2.9.54',
     upstashConfigured: !!(UP_URL&&UP_TOK), dbLoadOk, loadState: dbLoadState,
     lastLoadError: dbLastLoadErr||null, lastSaveOkAt: dbLastSaveOkAt||null,
     lastSaveError: dbLastSaveErr||null, payloadBytes: dbPayloadBytes,
     players: dbCounts().players, stockAccounts: dbCounts().stockAccounts,
     uptimeSec: Math.round(process.uptime()) }); // v2.9.53 保存狀態，不露token
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.53', dbLoadOk });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.54', dbLoadOk });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
