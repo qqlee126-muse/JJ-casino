@@ -6,6 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib'); // v2.9.53 存檔gzip壓縮，避免DB長大超過Upstash REST請求上限
 const PORT = process.env.PORT || 3000;
 const PUB = path.join(__dirname, 'public');
 const DATA = path.join(__dirname, 'data.json');
@@ -14,43 +15,107 @@ const UP_TOK = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
 let db = { players: {}, records: [] };
 let dbLoadOk=false; // v2.9.49 載入失敗不准存檔，空DB/佔位不准蓋真庫存
+/* v2.9.53 永久保存修復（2026-12-26 真人資料補傳後重啟又變0）根源：
+   1) Upstash 回空結果(key不存在/資料庫被清)被當載入失敗，dbLoadOk永遠false，
+      之後所有存檔被擋且錯誤被吞，資料只活在記憶體，重啟就變0，補傳也存不進去。
+   2) 開機載入網路失敗只重試5次就永久擋存檔，不再重試。
+   3) SET只看HTTP狀態不驗回應內容，存檔失敗沒人知道。
+   修法：空結果=全新資料庫，允許存檔並立刻寫入建立key；載入失敗背景每20秒重試，
+   成功時與記憶體中已補傳資料合併(較新者勝)；存檔gzip壓縮+驗證result=OK+
+   失敗10秒自動重存；/api/health顯示保存狀態(不露token)。 */
+let dbLoadState='init', dbLastLoadErr='', dbLastSaveOkAt=0, dbLastSaveErr='', dbPayloadBytes=0, dbLoadRetryTimer=null;
+function dbCounts(){ return { players:Object.keys(db.players||{}).length,
+  stockAccounts:Object.keys((db.stockGame&&db.stockGame.accounts)||{}).length }; }
+function mergeLoadedDb(loaded){ // 載入晚成功：雲端為底，記憶體補傳的較新資料保留
+  const mem=db; db=loaded;
+  if(!db.players)db.players={}; if(!Array.isArray(db.records))db.records=[];
+  for(const [k,v] of Object.entries(mem.players||{})){
+    if(!db.players[k]||(v&&v.ts||0)>(db.players[k].ts||0)) db.players[k]=v; }
+  const mg=mem.stockGame, lg=db.stockGame;
+  if(mg&&mg.accounts){ if(!lg||typeof lg!=='object')db.stockGame={accounts:{},ai:{}};
+    if(!db.stockGame.accounts)db.stockGame.accounts={};
+    for(const [k,v] of Object.entries(mg.accounts)){
+      const cur=db.stockGame.accounts[k];
+      if(!cur||(v.seq||0)>(cur.seq||0)||((v.seq||0)===(cur.seq||0)&&(v.updatedAt||0)>(cur.updatedAt||0)))
+        db.stockGame.accounts[k]=v; } }
+  if(mem.sgBackup&&mem.sgBackup.accounts){
+    if(!db.sgBackup||typeof db.sgBackup!=='object')db.sgBackup={accounts:{}};
+    if(!db.sgBackup.accounts)db.sgBackup.accounts={};
+    for(const [k,v] of Object.entries(mem.sgBackup.accounts))
+      if(!db.sgBackup.accounts[k])db.sgBackup.accounts[k]=v; }
+  if(!db.secret&&mem.secret)db.secret=mem.secret;
+}
+async function tryLoadOnce(){
+  const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),20000);
+  let r; try{ r=await fetch(UP_URL+'/get/jj-casino-db',
+    {headers:{Authorization:'Bearer '+UP_TOK},signal:_c.signal}); }finally{ clearTimeout(_t); }
+  if(!r.ok) throw new Error('upstash http '+r.status);
+  const j=await r.json();
+  if(j&&j.error) throw new Error('upstash error');
+  if(!j||j.result==null||j.result==='') return 'empty'; // key不存在=全新庫，不是失敗
+  let text=String(j.result);
+  if(text.startsWith('gz1:')) text=zlib.gunzipSync(Buffer.from(text.slice(4),'base64')).toString('utf8');
+  const loaded=JSON.parse(text);
+  if(!loaded||typeof loaded!=='object') throw new Error('db parse bad');
+  mergeLoadedDb(loaded);
+  return 'loaded';
+}
 async function loadDb() {
   if (UP_URL && UP_TOK) {
-    for(let i=0;i<5;i++){ // v2.9.49 載入失敗重試，絕不用空DB開機再存回去蓋真資料
-      try {
-        const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),8000);
-        let r; try{ r = await fetch(UP_URL + '/get/jj-casino-db', { headers: { Authorization: 'Bearer ' + UP_TOK }, signal:_c.signal }); }finally{ clearTimeout(_t); }
-        if(!r.ok) throw new Error('upstash '+r.status);
-        const j = await r.json();
-        if (j && j.result) { db = JSON.parse(j.result); dbLoadOk=true;
-          console.log('loaded from Upstash, players:', Object.keys(db.players||{}).length); return; }
-        throw new Error('upstash empty');
-      } catch (e) { console.log('Upstash load fail', i, e.message);
+    for(let i=0;i<5;i++){
+      try { const st=await tryLoadOnce();
+        dbLoadOk=true; dbLoadState=st; dbLastLoadErr='';
+        console.log('Upstash',st,'players:',dbCounts().players);
+        if(st==='empty') saveDb(); // 立刻建立key，把記憶體已補傳資料存進去
+        return;
+      } catch (e) { dbLastLoadErr=String(e&&e.message||e).slice(0,120);
+        console.log('Upstash load fail', i, dbLastLoadErr);
         await new Promise(r=>setTimeout(r,1000*(i+1))); }
     }
-    console.log('Upstash load FAILED: saves blocked, empty DB will not overwrite cloud');
-    return; // dbLoadOk=false，writeDbOnce 會擋下所有存檔
+    dbLoadState='load-failed-retrying';
+    console.log('Upstash load FAILED: saves blocked, background retry every 20s');
+    const retry=async()=>{ if(dbLoadOk)return;
+      try{ const st=await tryLoadOnce(); dbLoadOk=true; dbLoadState=st; dbLastLoadErr='';
+        console.log('Upstash late',st,'players:',dbCounts().players); saveDb();
+      }catch(e){ dbLastLoadErr=String(e&&e.message||e).slice(0,120);
+        dbLoadRetryTimer=setTimeout(retry,20000); } };
+    dbLoadRetryTimer=setTimeout(retry,20000);
+    return;
   }
+  dbLoadState='file-mode-no-upstash-env';
+  console.log('WARNING: UPSTASH env not set, file mode (ephemeral on Render)');
   try { db = JSON.parse(fs.readFileSync(DATA, 'utf8')); } catch (e) {}
   dbLoadOk=true;
   console.log('loaded from file, players:', Object.keys(db.players || {}).length);
 }
-let saveTimer = null;
+let saveTimer = null, saveRetryTimer=null;
 /* v2.9.44 存檔排隊＋序號：舊存檔不准後到蓋掉新存檔（股票買完被覆蓋的根源）。
    每次存檔帶遞增序號，寫入嚴格排隊；saveDbNow 等真的寫進 Upstash 才回。 */
 let dbGen=0, savedGen=0, saveRunning=false; const saveWaiters=[];
+function trimDbForSave(){ // 只砍本來就只服務尾段的帳本，避免payload無限長大
+  if(Array.isArray(db.aiVsEvents)&&db.aiVsEvents.length>2000)db.aiVsEvents=db.aiVsEvents.slice(-2000);
+  if(Array.isArray(db.records)&&db.records.length>1000)db.records=db.records.slice(-1000);
+  if(Array.isArray(db.newsSeenIds)&&db.newsSeenIds.length>400)db.newsSeenIds=db.newsSeenIds.slice(-400);
+}
 async function writeDbOnce(){
   if(!dbLoadOk) throw new Error('db-not-loaded'); // v2.9.49
+  trimDbForSave();
   const payload=JSON.stringify(db);
   if (UP_URL && UP_TOK) {
-    const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),5000); // v2.9.48 存雲端逾時5秒
+    const packed='gz1:'+zlib.gzipSync(Buffer.from(payload,'utf8')).toString('base64');
+    dbPayloadBytes=packed.length;
+    const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),15000);
     let r; try{ r=await fetch(UP_URL + '/set/jj-casino-db', {
       method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload), signal:_c.signal }); }finally{ clearTimeout(_t); }
-    if(!r.ok) throw new Error('upstash '+r.status);
+      body: JSON.stringify(packed), signal:_c.signal }); }finally{ clearTimeout(_t); }
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||j.error||j.result!=='OK')
+      throw new Error('upstash set '+(r.status||'')+((j&&j.error)?' error':' bad-result'));
   } else {
+    dbPayloadBytes=payload.length;
     fs.writeFileSync(DATA, payload);
   }
+  dbLastSaveOkAt=Date.now(); dbLastSaveErr='';
 }
 function queueSave(){ // v2.9.48 合併排隊：塞車時只寫最新一份，不排一串舊存檔卡成交
   const gen=++dbGen;
@@ -58,11 +123,15 @@ function queueSave(){ // v2.9.48 合併排隊：塞車時只寫最新一份，�
   if(!saveRunning){ saveRunning=true;
     (async()=>{ try{
       while(savedGen<dbGen){ const target=dbGen; let err=null;
-        for(let i=0;i<2;i++){ try{ await writeDbOnce(); err=null; break; }
-          catch(e){ err=e; await new Promise(r=>setTimeout(r,400)); } }
-        if(err){ console.log('saveDb fail gen',target,err.message);
+        for(let i=0;i<3;i++){ try{ await writeDbOnce(); err=null; break; }
+          catch(e){ err=e; await new Promise(r=>setTimeout(r,500*(i+1))); } }
+        if(err){ dbLastSaveErr=String(err.message||err).slice(0,120);
+          console.log('saveDb fail gen',target,dbLastSaveErr);
           for(let i=saveWaiters.length-1;i>=0;i--) if(saveWaiters[i].gen<=target)
             saveWaiters.splice(i,1)[0].reject(err);
+          // v2.9.53 存檔失敗自動重存，不等下一次異動才存
+          clearTimeout(saveRetryTimer);
+          saveRetryTimer=setTimeout(()=>{ if(savedGen<dbGen)queueSave().catch(()=>{}); },10000);
           break; }
         savedGen=target;
         for(let i=saveWaiters.length-1;i>=0;i--) if(saveWaiters[i].gen<=savedGen)
@@ -81,6 +150,10 @@ async function saveDbNow(){ // 成交/結算當下立刻存，等回應才算數
   clearTimeout(saveTimer);
   await queueSave();
 }
+process.on('SIGTERM',()=>{ // Render重啟前盡量把最新狀態存進Upstash
+  const t=setTimeout(()=>process.exit(0),4000);
+  saveDbNow().catch(()=>{}).finally(()=>{clearTimeout(t);process.exit(0);});
+});
 // v2.9.5 帳號密碼：密碼只存 scrypt 雜湊＋鹽，永不外露；token 用主機密鑰簽
 function ensureSecret(){ if(!db.secret){ db.secret=crypto.randomBytes(32).toString('hex'); saveDb(); } return db.secret; }
 function hashPw(pw){ const salt=crypto.randomBytes(16).toString('hex');
@@ -1456,7 +1529,13 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.52' });
+  if (p === '/api/health') return sendJson(res, { ok: dbLoadOk, version: '2.9.53',
+    upstashConfigured: !!(UP_URL&&UP_TOK), dbLoadOk, loadState: dbLoadState,
+    lastLoadError: dbLastLoadErr||null, lastSaveOkAt: dbLastSaveOkAt||null,
+    lastSaveError: dbLastSaveErr||null, payloadBytes: dbPayloadBytes,
+    players: dbCounts().players, stockAccounts: dbCounts().stockAccounts,
+    uptimeSec: Math.round(process.uptime()) }); // v2.9.53 保存狀態，不露token
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.53', dbLoadOk });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
