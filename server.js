@@ -17,7 +17,8 @@ function cleanUpstashEnv(){
   const raw=[process.env.UPSTASH_REDIS_REST_URL||'',process.env.UPSTASH_REDIS_REST_TOKEN||''].join('\n');
   const urlM=raw.match(/https:\/\/[A-Za-z0-9.-]+\.upstash\.io/);
   let tok='';
-  const tokM=raw.match(/UPSTASH_REDIS_REST_TOKEN\s*=\s*"?([A-Za-z0-9._\-+/=]{20,})/);
+  const tokM=raw.match(/UPSTASH_REDIS_REST_TOKEN\s*=\s*"([^"\s]{20,})"/)
+    ||raw.match(/UPSTASH_REDIS_REST_TOKEN\s*=\s*([A-Za-z0-9._\-+/=]{20,})/); // v2.9.55 引號內整串抓，不受字元集限制
   if(tokM) tok=tokM[1];
   if(!tok){ // TOKEN值本身乾淨（長token字串）或黏了URL時，抓最長token片段
     const cands=(raw.replace(/https:\/\/[A-Za-z0-9.-]+\.upstash\.io/g,'')
@@ -69,18 +70,44 @@ function mergeLoadedDb(loaded){ // 載入晚成功：雲端為底，記憶體補
       if(!db.sgBackup.accounts[k])db.sgBackup.accounts[k]=v; }
   if(!db.secret&&mem.secret)db.secret=mem.secret;
 }
+/* v2.9.55 載入修復：舊存檔 body 用 JSON.stringify(packed)，Upstash 把 body 原樣
+   當 value 存，存進去的是帶引號的 "\"gz1:...\""。舊版載入先看 gz1: 前綴（被引號擋住），
+   JSON.parse 後得到字串不是物件 → db parse bad。Render 上靠記憶體沒重載所以沒爆，
+   Railway 首次冷載入才爆。修法：解碼迴圈逐層拆（引號字串→gz1→JSON），
+   新存檔改送 raw body 不再包引號。錯誤只報型別/長度/http狀態，不露內容與token。 */
+function decodeDbResult(result){
+  if(result==null||result==='') return null; // key不存在=全新庫
+  if(typeof result==='object'&&!Array.isArray(result)) return result; // 已是物件
+  if(typeof result!=='string')
+    throw new Error('db-result-type-'+(Array.isArray(result)?'array':typeof result));
+  let text=result;
+  for(let depth=0;depth<4;depth++){
+    text=text.trim();
+    if(text.startsWith('gz1:')){
+      try{ text=zlib.gunzipSync(Buffer.from(text.slice(4),'base64')).toString('utf8'); }
+      catch(e){ throw new Error('db-gunzip-fail-len-'+text.length); }
+      continue;
+    }
+    let parsed;
+    try{ parsed=JSON.parse(text); }
+    catch(e){ throw new Error('db-json-fail-len-'+text.length); }
+    if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)) return parsed;
+    if(typeof parsed==='string'){ text=parsed; continue; } // 帶引號的舊存檔，拆一層再解
+    throw new Error('db-parse-bad-type-'+(parsed===null?'null':typeof parsed)+'-len-'+text.length);
+  }
+  throw new Error('db-parse-too-deep-len-'+String(result).length);
+}
 async function tryLoadOnce(){
   const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),20000);
   let r; try{ r=await fetch(UP_URL+'/get/jj-casino-db',
     {headers:{Authorization:'Bearer '+UP_TOK},signal:_c.signal}); }finally{ clearTimeout(_t); }
-  if(!r.ok) throw new Error('upstash http '+r.status);
-  const j=await r.json();
-  if(j&&j.error) throw new Error('upstash error');
-  if(!j||j.result==null||j.result==='') return 'empty'; // key不存在=全新庫，不是失敗
-  let text=String(j.result);
-  if(text.startsWith('gz1:')) text=zlib.gunzipSync(Buffer.from(text.slice(4),'base64')).toString('utf8');
-  const loaded=JSON.parse(text);
-  if(!loaded||typeof loaded!=='object') throw new Error('db parse bad');
+  const j=await r.json().catch(()=>null);
+  if(!r.ok) throw new Error('upstash-http-'+r.status+((j&&j.error)?'-error':''));
+  if(!j||typeof j!=='object') throw new Error('upstash-nonjson-http-'+r.status);
+  if(j.error) throw new Error('upstash-error-http-'+r.status);
+  if(!('result' in j)) throw new Error('upstash-no-result-field');
+  const loaded=decodeDbResult(j.result);
+  if(loaded===null) return 'empty'; // key不存在=全新庫，不是失敗
   mergeLoadedDb(loaded);
   return 'loaded';
 }
@@ -130,8 +157,8 @@ async function writeDbOnce(){
     dbPayloadBytes=packed.length;
     const _c=new AbortController(); const _t=setTimeout(()=>_c.abort(),15000);
     let r; try{ r=await fetch(UP_URL + '/set/jj-casino-db', {
-      method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'application/json' },
-      body: JSON.stringify(packed), signal:_c.signal }); }finally{ clearTimeout(_t); }
+      method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOK, 'Content-Type': 'text/plain' },
+      body: packed, signal:_c.signal }); }finally{ clearTimeout(_t); } // v2.9.55 raw body，勿再JSON.stringify包引號
     const j=await r.json().catch(()=>null);
     if(!r.ok||!j||j.error||j.result!=='OK')
       throw new Error('upstash set '+(r.status||'')+((j&&j.error)?' error':' bad-result'));
@@ -1553,13 +1580,13 @@ const server = http.createServer(async (req, res) => {
   if (p === '/api/news') return sendJson(res, { ok:true, newsOn:autoBcSettings().newsOn,
     items:(db.newsCache&&db.newsCache.items)||[], fetchedAt:(db.newsCache&&db.newsCache.fetchedAt)||0,
     announcement:null }); // v2.9.25 不補播舊新聞
-  if (p === '/api/health') return sendJson(res, { ok: dbLoadOk, version: '2.9.54',
+  if (p === '/api/health') return sendJson(res, { ok: dbLoadOk, version: '2.9.55',
     upstashConfigured: !!(UP_URL&&UP_TOK), dbLoadOk, loadState: dbLoadState,
     lastLoadError: dbLastLoadErr||null, lastSaveOkAt: dbLastSaveOkAt||null,
     lastSaveError: dbLastSaveErr||null, payloadBytes: dbPayloadBytes,
     players: dbCounts().players, stockAccounts: dbCounts().stockAccounts,
     uptimeSec: Math.round(process.uptime()) }); // v2.9.53 保存狀態，不露token
-  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.54', dbLoadOk });
+  if (p === '/api/info') return sendJson(res, { ok: true, isLocal: false, cloud: true, version: '2.9.55', dbLoadOk });
   if (p === '/api/records' && req.method === 'GET')
     return sendJson(res, { ok: true, records: db.records.slice(-500).map(r=>{const c=Object.assign({},r);delete c.authToken;return c}) });
   if (p === '/api/records' && req.method === 'POST') {
